@@ -7,6 +7,9 @@
 #include "cppconn/exception.h"
 
 namespace {
+// 验证码有效期 10 分钟（与邮件正文一致）：超过后既不接受核销，也不计入登录门禁
+constexpr int VERIFY_CODE_TTL_SECONDS = 600;
+
 // 连接 RAII（和其他 repo 同一套做法）
 class ConnGuard {
 public:
@@ -30,9 +33,11 @@ int email_verify_repo::save_code(int uid, const std::string& email,
         return 0;
     }
     try {
+        // 显式写 UTC_TIMESTAMP()：下面所有时间比较都用 UTC，不依赖 MySQL time_zone
         std::unique_ptr<sql::PreparedStatement> pstmt(
             guard.get()->prepareStatement(
-                "INSERT INTO email_verification (email, uid, code, purpose) VALUES (?, ?, ?, ?)"));
+                "INSERT INTO email_verification (email, uid, code, purpose, sent_at) "
+                "VALUES (?, ?, ?, ?, UTC_TIMESTAMP())"));
         pstmt->setString(1, email);
         pstmt->setInt(2, uid);
         pstmt->setString(3, code);
@@ -96,9 +101,11 @@ bool email_verify_repo::consume_code(int uid, const std::string& code,
             guard.get()->prepareStatement(
                 "SELECT id, code FROM email_verification "
                 "WHERE uid = ? AND purpose = ? AND verified_at IS NULL "
+                "AND sent_at > (UTC_TIMESTAMP() - INTERVAL ? SECOND) "
                 "ORDER BY sent_at DESC LIMIT 1"));
         pstmt->setInt(1, uid);
         pstmt->setString(2, purpose);
+        pstmt->setInt(3, VERIFY_CODE_TTL_SECONDS);
         std::unique_ptr<sql::ResultSet> rs(pstmt->executeQuery());
         if (!rs->next()) return false;           // 无未核销记录
 
@@ -132,9 +139,11 @@ bool email_verify_repo::has_pending(int uid, const std::string& purpose) {
         std::unique_ptr<sql::PreparedStatement> pstmt(
             guard.get()->prepareStatement(
                 "SELECT 1 FROM email_verification "
-                "WHERE uid = ? AND purpose = ? AND verified_at IS NULL LIMIT 1"));
+                "WHERE uid = ? AND purpose = ? AND verified_at IS NULL "
+                "AND sent_at > (UTC_TIMESTAMP() - INTERVAL ? SECOND) LIMIT 1"));
         pstmt->setInt(1, uid);
         pstmt->setString(2, purpose);
+        pstmt->setInt(3, VERIFY_CODE_TTL_SECONDS);
         std::unique_ptr<sql::ResultSet> rs(pstmt->executeQuery());
         return rs->next();
     } catch (const sql::SQLException& e) {
