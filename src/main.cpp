@@ -10,6 +10,7 @@
 #include "redis_client.h"
 #include "file_watchdog.h"
 #include <cerrno>
+#include <curl/curl.h>
 
 
 bool running = true;
@@ -64,6 +65,11 @@ static int run_binary_server(unsigned short port){
 }
 
 int main(){
+    // libcurl 全局初始化（Resend 发信用）：必须在任何线程启动前调用一次，多线程下才安全
+    if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
+        std::cerr << "[main] curl_global_init failed, email sending disabled." << std::endl;
+    }
+
     // 启动时读取 configure.json（net_layer / 心跳 / websocket / database）
     ServerConfig::get_instance().load("configure.json");
 
@@ -90,5 +96,6 @@ int main(){
 
     // 必须在 main 返回前 join watchdog；否则 std::thread 析构会触发 std::terminate。
     FileTransferWatchdog::get_instance().stop();
+    curl_global_cleanup();
     return result;
 }

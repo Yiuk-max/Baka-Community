@@ -391,7 +391,7 @@ void FileService::download_init(int uid, const chat_proto::Envelope& msg, const 
     fill_transfer_proto(t, ready.mutable_transfer_info());
     send(ready, {});
 
-    // 不再自动推块：客户端收到 ready 后逐块发 file_download_chunk 拉取。
+    // 客户端收到 ready 后逐块发 file_download_chunk 拉取。
 }
 
 // 拉取单个分片：服务端只读这一块并回 file_chunk，内存/发送队列都有界（背压）。

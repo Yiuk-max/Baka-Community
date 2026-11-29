@@ -50,6 +50,5 @@ public:
     virtual std::shared_ptr<account> load_account_by_token(const std::string& token) = 0;
 };
 
-// 说明：具体实现 class account_repo 在 repo/account_repo.h（repo 层），
-//       由 RepositoryHub 组合根装配，这里不再提供占位实现。
+// 说明：具体实现 class account_repo 在 repo/account_repo.h（repo 层）。
 

@@ -10,7 +10,7 @@
 //
 // 作用：把"向在线用户发送系统/聊天消息"的能力从业务逻辑中解耦出来。
 //       业务层（logic/group.cpp、logic/social_module.cpp 等）只需要
-//       通过本服务向某个在线用户发消息，而不再直接依赖
+//       通过本服务向某个在线用户发消息，不直接依赖
 //       session_manager / client_session 这些网络层实体。
 //
 // 实现细节（如何按 UID 找到连接并真正发送）封装在 notice_service.cpp，

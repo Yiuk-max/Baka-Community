@@ -177,8 +177,7 @@ std::vector<message> message_repo::get_offline_messages(int receiver_UID, const 
     }
     std::string since = since_time.empty() ? "1970-01-01 00:00:00" : since_time;
     try {
-        // 原 OR 三分支查询无法利用索引，退化为 PRIMARY 全表扫描。
-        // 改为 UNION ALL 三分支 + 外层回表补 JOIN，配合复合索引
+        // 三分支各自只扫自己那段索引区间，用 FORCE INDEX 固定走复合索引
         // idx_receiver_type_send_time(receiver_UID, type, send_time)：
         //   - private : receiver_UID=?     AND type='private' AND send_time>?
         //   - group   : receiver_UID IN(?) AND type='group'   AND send_time>?

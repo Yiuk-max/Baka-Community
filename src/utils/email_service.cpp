@@ -21,7 +21,7 @@ std::size_t write_cb(char* ptr, std::size_t size, std::size_t nmemb, void* userd
     return size * nmemb;
 }
 
-// 把字符串中的 " 转义为 \"，用于拼 JSON（无需引入额外 JSON 库）
+// 把字符串中的 " 转义为 \"（邮件正文里插用户名用）
 std::string json_escape(const std::string& s) {
     std::string out;
     out.reserve(s.size());
@@ -119,11 +119,13 @@ bool EmailService::send_verification(const std::string& to_email,
     const std::string html   = build_html(username, code);
     const std::string subject = "Baka Community 邮箱验证码：" + code;
 
-    // 拼 JSON 请求体
-    std::string body = R"({"from":"Baka Community <noreply@bakacomm.world>","to":[")"
-        + json_escape(to_email) + R"("],"subject":")"
-        + json_escape(subject) + R"(","html":")"
-        + json_escape(html) + R"("})";
+    const json payload = {
+        {"from",    "Baka Community <noreply@bakacomm.world>"},
+        {"to",      json::array({to_email})},
+        {"subject", subject},
+        {"html",    html},
+    };
+    const std::string body = payload.dump();
 
     CURL* curl = curl_easy_init();
     if (!curl) {

@@ -532,7 +532,7 @@ function systemMessage(content) {
   }
   else if (registration) {
     try { localStorage.setItem(EMAIL_KEY + registration[1], registration[2]) } catch {}
-    // 注册成功后把 uid/邮箱交给 App.vue，直接切到验证码页（原来靠匹配英文原文，但 notice 已被翻译成中文，那段是死代码）
+    // 注册成功后把 uid/邮箱交给 App.vue，切到验证码页
     backend.pendingVerify = { uid: registration[1], email: registration[2] }
     notice(t('注册成功，UID：{0}，请输入邮箱验证码', registration[1]))
   }

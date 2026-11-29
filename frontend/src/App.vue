@@ -500,7 +500,7 @@ const selectCommunityFromRail = (community) => {
 }
 const channelHistory = computed(() => backendChannelThread.value.filter((record) => !isReactionMessage(record)))
 const typingUsers = computed(() => [])
-// 未读横幅：进入页面时按当前时间倒推 52 分钟，不再是写死的 15:26 / 12 条
+// 未读横幅：进入页面时按当前时间倒推 52 分钟
 const unreadBannerInfo = computed(() => {
   const since = new Date(Date.now() - 52 * 60000)
   return { time: `${String(since.getHours()).padStart(2, '0')}:${String(since.getMinutes()).padStart(2, '0')}`, count: 12 }
@@ -1251,7 +1251,7 @@ watch(() => backend.noticeSeq, () => {
   }
   const registered=/注册成功，UID：(\d+)/.exec(notice)
   if (registered) { demoAuth.identity=registered[1];demoAuthMode.value='登录' }
-  // 验证码页入口：backClient 在注册成功/登录被拦截时置位 pendingVerify（不再依赖英文原文匹配）
+  // 兜底：服务端返回英文系统提示时同步登录/验证码页状态（主路径见下面 pendingVerify 的 watch）
   if (/Email verified successfully/.test(notice)) { demoAuthSubpage.value='form';demoAuthMode.value='登录';verifyCode.value='';pendingVerifyEmail.value='' }
   if (/Invalid or expired verification code/.test(notice)) { /* notice already shown */ }
   const cooldownMatch=/Please wait (\d+) seconds before requesting another code/.exec(notice)
