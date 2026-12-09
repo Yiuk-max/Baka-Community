@@ -8,7 +8,7 @@
 #include "server_config.h"
 
 #include <atomic>
-#include <cassert>
+#include <cstdlib>
 #include <chrono>
 #include <functional>
 #include <iostream>
@@ -20,6 +20,14 @@
 bool running = true;
 
 namespace {
+// 不用 assert 包住提交/等待操作：Release 下 assert 会把整个表达式删掉。
+void check(bool ok) {
+    if (!ok) {
+        std::cerr << "[test_file_io_pool] check failed" << std::endl;
+        std::abort();
+    }
+}
+
 bool wait_until(const std::function<bool()>& pred, int timeout_ms = 3000) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
     while (std::chrono::steady_clock::now() < deadline) {
@@ -34,11 +42,11 @@ int main() {
     auto& io = FileIoExecutor::get_instance();
 
     // 1) 未启动：不可提交，且不抛异常
-    assert(!io.started());
-    assert(!io.try_submit([] {}));
+    check(!io.started());
+    check(!io.try_submit([] {}));
 
     io.init(2, 64);
-    assert(io.started());
+    check(io.started());
 
     // 2) 会话内严格 FIFO + 不并发
     {
@@ -47,6 +55,7 @@ int main() {
         std::vector<int> order;
         int active = 0;
         int max_active = 0;
+        int finished = 0;
         for (int i = 0; i < 6; ++i) {
             const bool ok = session->enqueue_file_task([&, i] {
                 {
@@ -58,27 +67,31 @@ int main() {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 std::lock_guard<std::mutex> lock(mtx);
                 --active;
+                ++finished;
             }, 4);
-            assert(ok);
+            check(ok);
         }
-        assert(wait_until([&] {
+        check(wait_until([&] {
             std::lock_guard<std::mutex> lock(mtx);
-            return order.size() == 6;
+            return finished == 6; // 等执行结束，不能只等最后一个任务开始
         }));
         std::lock_guard<std::mutex> lock(mtx);
         for (int i = 0; i < static_cast<int>(order.size()); ++i) {
-            assert(order[static_cast<std::size_t>(i)] == i);   // 顺序不被打乱
+            check(order[static_cast<std::size_t>(i)] == i);   // 顺序不被打乱
         }
-        assert(max_active == 1);                              // 同一会话绝不并发
+        check(max_active == 1);                              // 同一会话绝不并发
     }
 
     // 把两个 IO 线程都占住，模拟"业务线程仍在接客、IO 池已满"的场面
     std::atomic<bool> release{false};
-    const auto block = [&release] {
+    std::atomic<int> started{0};
+    const auto block = [&release, &started] {
+        started.fetch_add(1);
         while (!release.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     };
-    assert(io.try_submit(block));
-    assert(io.try_submit(block));
+    check(io.try_submit(block));
+    check(io.try_submit(block));
+    check(wait_until([&] { return started.load() == 2; }));
 
     // 3) 单会话队列上限：超出上限的入队立即失败（背压）
     {
@@ -88,7 +101,7 @@ int main() {
         for (std::size_t i = 0; i < cap + 4; ++i) {
             if (session->enqueue_file_task([] {}, 0)) ++accepted;
         }
-        assert(accepted == cap);
+        check(accepted == cap);
         session->clear_file_tasks();
     }
 
@@ -98,19 +111,17 @@ int main() {
         auto session = std::shared_ptr<client_session>(new client_session());
         for (int i = 0; i < 4; ++i) {
             const bool ok = session->enqueue_file_task([&executed] { executed.fetch_add(1); }, 0);
-            assert(ok);
+            check(ok);
         }
         session->on_disconnected();                            // 内部会 clear_file_tasks()
-        assert(!session->is_online());
+        check(!session->is_online());
     }
 
     release.store(true);
-    std::this_thread::sleep_for(std::chrono::milliseconds(120));
-    assert(executed.load() == 0);                             // 断线后不会再跑磁磐任务
-
-    io.stop();
-    assert(!io.started());
-    assert(!io.try_submit([] {}));
+    io.stop(); // join 全部任务后再检查；release/executed 此时仍在作用域内
+    check(executed.load() == 0);
+    check(!io.started());
+    check(!io.try_submit([] {}));
 
     std::cout << "[test_file_io_pool] all checks passed." << std::endl;
     return 0;

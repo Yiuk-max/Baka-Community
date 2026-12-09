@@ -143,4 +143,5 @@ if(SERVER_BUILD_TESTS)
     target_link_libraries(test_file_io_pool PRIVATE nlohmann_json::nlohmann_json mysqlcppconn Threads::Threads protobuf::libprotobuf redis++::redis++_static)
     target_link_libraries(test_file_io_pool PRIVATE CURL::libcurl)      # 源码列表含 UTILS（email_service.cpp）
     add_test(NAME file_io_pool COMMAND test_file_io_pool)
+    set_tests_properties(file_io_pool PROPERTIES TIMEOUT 10)
 endif()
