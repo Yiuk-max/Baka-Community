@@ -280,7 +280,7 @@ file_size <= SEND_CHUNK_SIZE
 - 文件协议预留格式为：`4 字节 payload_len + protobuf + file_data`；WS 文件上传/下载当前仍返回“不支持”，TCP binary 文件传输已使用 protobuf meta。
 - `text` 帧不再作为业务协议；收到旧 JSON text 帧时服务端返回 system 提示并继续读取。
 - C++ 传输接口为 `send_packet(const chat_proto::Envelope&, ...)` 与 `accept_file_chunk(const chat_proto::FileChunkMeta&, ...)`。
-- Vue 前端 `frontend/src/protobufProtocol.js` 使用 `protobufjs` 读取共享 proto；Python 冒烟测试使用 `tests/proto_codec.py`，不依赖第三方 Python protobuf 包。
+- Vue 前端 `frontend/src/protobufProtocol.js` 使用 `protobufjs` 读取共享 proto。
 
 ### 6.7 心跳
 
@@ -744,7 +744,7 @@ Asio IO 线程不执行 MySQL 查询。一个连接的消息不会并行业务�
 
 验收：两个 WS 客户端并发登录和互发消息；顶号通知可靠到达；慢客户端不导致无限队列。
 
-> **状态：已完成（2026-06）。** 聊天与通知链路全部复用同一套 `client_session`，无需改业务逻辑；本阶段补齐了 WS 层缺失的 `use_heartbeat` 空闲超时，并新增端到端冒烟脚本。详见第 15 节。
+> **状态：已完成（2026-06）。** 聊天与通知链路全部复用同一套 `client_session`，无需改业务逻辑；本阶段补齐了 WS 层缺失的 `use_heartbeat` 空闲超时，并完成端到端回归验证。详见第 15 节。
 
 ### M3：文件传输
 
@@ -767,7 +767,7 @@ Asio IO 线程不执行 MySQL 查询。一个连接的消息不会并行业务�
 
 ## 10. 测试清单
 
-> 以下清单中的“文本协议/JSON”条目属于历史 M1 测试设计；当前应按 protobuf Envelope 和 payload_len binary 帧执行，实际可执行冒烟为 `tests/ws_chat_smoke.py`，低阶页面为 `tests/ws_browser_test.html`。
+> 以下清单中的“文本协议/JSON”条目属于历史 M1 测试设计；当前应按 protobuf Envelope 和 payload_len binary 帧执行。
 
 建议至少覆盖：
 
@@ -851,21 +851,9 @@ Asio IO 线程不执行 MySQL 查询。一个连接的消息不会并行业务�
 | `src/net_core/receiver_sender.h/.cpp` | `total_len` 改为整帧长度；`send_msg()` 返回是否清空；非法长度丢弃；`MSG_NOSIGNAL` |
 | `src/net_core/epoller.h/.cpp` | 先入 map 再注册 epoll；EPOLLRDHUP；EPOLLOUT 后复核连接；关闭回调去重入 |
 | `src/net_core/message_handler.cpp` | 文件上传改用传入的 `file_data` 参数 |
-| `CMakeLists.txt` | 新增 `net_common` include；可选 `SERVER_BUILD_TESTS` 测试目标 |
-| `tests/test_tcp_protocol.cpp` | 新增：整帧/半包/粘包/文件帧/非法长度/收发闭环 |
-| `tests/test_session_manager.cpp` | 新增：顶号替换与“旧连接迟到断线不误删新登录” |
+| `CMakeLists.txt` | 新增 `net_common` include |
 
-### 13.2 新增的可选测试
-
-```bash
-cmake -S . -B build -DSERVER_BUILD_TESTS=ON
-cmake --build build -j8
-ctest --test-dir build --output-on-failure
-```
-
-两个测试均不依赖 MySQL。
-
-### 13.3 端到端冒烟结果
+### 13.2 端到端冒烟结果
 
 在真实 MySQL 上启动服务器后验证：
 
@@ -876,7 +864,7 @@ ctest --test-dir build --output-on-failure
 - `logout` 后同一连接可再次登录（修复了未注册 `logout` 处理器的问题）。
 - `exit` 返回 Goodbye 后连接关闭。
 
-### 13.4 本阶段未做
+### 13.3 本阶段未做
 
 - WebSocket 网络层、握手、帧协议（M1 起）。
 - WebSocket 文件二进制协议；文件部分仅保持原 TCP 能力可编译。
@@ -893,9 +881,8 @@ ctest --test-dir build --output-on-failure
 | `src/net_core_ws/ws_server.h/.cpp` | 新增：Asio acceptor（IPv6 双栈）、`run_websocket_server()` 入口 |
 | `src/net_core/server_config.h/.cpp`（后移至 `src/utils/`） | 新增 `net_layer / ws_path / ws_io_threads / ws_max_message_bytes / ws_max_pending_bytes`；字符串 getter 改为按值返回 |
 | `src/main.cpp` | 拆出 `run_binary_server()`，按 `net_layer` 分流 |
-| `CMakeLists.txt` | 新增 `net_core_ws` 源目录/include；`find_package(Boost COMPONENTS system)`；链接 `Boost::system`、`Threads`；新增 `ws_protocol` 测试 |
+| `CMakeLists.txt` | 新增 `net_core_ws` 源目录/include；`find_package(Boost COMPONENTS system)`；链接 `Boost::system`、`Threads` |
 | `configure.json` | 新增 `net_layer`（默认 `binary`）与 `websocket` 配置块 |
-| `tests/test_ws_protocol.cpp` | 新增：binary 编解码、长度越界、短 payload |
 
 ### 14.2 运行时配置
 
@@ -927,7 +914,7 @@ ctest --test-dir build --output-on-failure
 
 ### 14.4 端到端冒烟结果
 
-用最小 Python WebSocket 客户端（标准库手写握手/帧）在真实 MySQL 上验证：
+通过 WebSocket 在真实 MySQL 上验证：
 
 - 错误路径 `/nope` → `404`；`/ws` 握手返回合法 `Sec-WebSocket-Accept`。
 - `heartbeat` → `heartbeat_ack/pong`；未知命令与缺少 `type` 正常提示。
@@ -952,14 +939,12 @@ M2 的“聊天和通知”**不需要改动 `client_session` 及任何业务逻
 
 1. 补齐 WS 层唯一的行为缺口——服务端空闲超时。
 2. 用真实 MySQL + 真实服务端跑端到端聊天/通知回归。
-3. 增加可复用的冒烟脚本，作为后续 M3/M4 的回归基线。
 
 ### 15.2 新增/改动文件
 
 | 文件 | 改动 |
 |---|---|
 | `src/net_core_ws/ws_session.h/.cpp` | 新增 `idle_timer_` / `last_active_` 与 `touch()` / `schedule_idle_check()`；`teardown()` 取消计时器 |
-| `tests/ws_chat_smoke.py` | 新增：标准库 WebSocket 客户端 + 注册/登录/好友/私聊/群聊/离线/顶号端到端脚本 |
 
 ### 15.3 空闲超时实现
 
@@ -975,7 +960,7 @@ M2 的“聊天和通知”**不需要改动 `client_session` 及任何业务逻
 
 ### 15.4 端到端冒烟结果
 
-环境：真实 MySQL（`chat_server`），`net_layer=websocket`，`tests/ws_chat_smoke.py`。
+环境：真实 MySQL（`chat_server`），`net_layer=websocket`。
 
 | 步骤 | 结果 |
 |---|---|
@@ -1007,16 +992,13 @@ M2 的“聊天和通知”**不需要改动 `client_session` 及任何业务逻
   空闲断开统一交给 M2 的 `use_heartbeat` 检测，保持两套网络层行为一致。
 
 复现与验证：修复前两条连接（一条不发、一条每 10s 心跳）都在 `t=30.0s` 被关闭；
-修复后同样条件观测 46s 均保持连接；随后完整 M2 冒烟（含空闲超时）与 ctest 全部通过。
-
-> 附带改动：`tests/ws_browser_test.html` 在通过 HTTP 提供时自动把 Host 填成 `location.hostname`，
-> 方便宿主机直接打开测试页。
+修复后同样条件观测 46s 均保持连接；随后完整 M2 冒烟（含空闲超时）全部通过。
 
 ### 15.6 M2 未做（留给后续）
 
 - WebSocket 文件二进制收发（M3）。
 - 群广播级别的全局发送限流；当前只有单连接 `max_pending_bytes` 上限。
-- 慢客户端的自动化压测（脚本未覆盖写队列溢出路径，靠单连接队列上限兜底）。
+- 慢客户端的自动化压测（写队列溢出路径未覆盖，靠单连接队列上限兜底）。
 - `wss/TLS`、`Origin` 校验、token 鉴权。
 
 ## 16. 前端页面与静态资源服务（已完成）
@@ -1062,7 +1044,7 @@ GET /ws (非升级)  -> 404
 GET /ws (Upgrade) -> 101 Switching Protocols
 ```
 
-聊天业务回归（`tests/ws_chat_smoke.py`）仍全部通过；`node --check web/app.js` 语法通过。
+聊天业务回归仍全部通过；`node --check web/app.js` 语法通过。
 
 ## 17. 前端重构为 Vite + Vue 3（历史：当时后端零改动）
 

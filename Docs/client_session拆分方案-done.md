@@ -84,7 +84,6 @@ aux_source_directory(${CMAKE_CURRENT_SOURCE_DIR}/src/logic/handlers HANDLER_SRC)
 
 1. `add_executable(server ...)` 增加 `${HANDLER_SRC}`。
 2. `target_include_directories(server ...)` 增加 `${CMAKE_CURRENT_SOURCE_DIR}/src/logic/handlers`。
-3. 单元测试 `SERVER_TEST_INCLUDES` 与 `add_executable(test_session_manager ...)` 同样增加对应路径与 `${HANDLER_SRC}`。
 
 ## 五、行为变化说明（唯一显式修正）
 
@@ -104,21 +103,12 @@ aux_source_directory(${CMAKE_CURRENT_SOURCE_DIR}/src/logic/handlers HANDLER_SRC)
 6. 最后清理 `client_session.h/.cpp` 中已不再被调用的业务方法与静态辅助函数，保留瘦身后的会话类。
 7. 再次编译 + 测试。
 
-## 七、测试
+## 七、构建
 
 ```bash
 cd build
 cmake ..
 cmake --build . -j8
-
-# 可选单元测试（不依赖 MySQL）
-cmake -S . -B build -DSERVER_BUILD_TESTS=ON
-cmake --build build -j8
-ctest --test-dir build --output-on-failure
-
-# 需要 MySQL 且服务端以 websocket 启动时
-python3 tests/ws_chat_smoke.py 127.0.0.1 8080 /ws
-python3 tests/test_group_broadcast.py 127.0.0.1 8080 /ws
 ```
 
 ## 八、风险与注意点

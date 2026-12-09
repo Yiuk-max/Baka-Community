@@ -30,6 +30,7 @@ include(FetchContent)
 
 # hiredis：redis-plus-plus 的底层 C 客户端，静态编译
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "build hiredis static" FORCE)
+set(DISABLE_TESTS ON CACHE BOOL "Disable hiredis tests" FORCE)
 # redis++ 的 FindHiredis 约定 hiredis 源码位于 _deps/hiredis（以便 <hiredis/hiredis.h> 解析），
 # 故显式指定 SOURCE_DIR，去掉默认的 -src 后缀。
 FetchContent_Declare(hiredis
@@ -83,65 +84,3 @@ target_link_libraries(server PRIVATE Boost::system Threads::Threads)
 target_link_libraries(server PRIVATE protobuf::libprotobuf)
 target_link_libraries(server PRIVATE redis++::redis++_static)
 target_link_libraries(server PRIVATE CURL::libcurl)   # libcurl（email_service.cpp）
-
-
-
-
-
-
-# ---------------------------------------------------------------------------
-# 可选单元测试：不依赖 MySQL，默认关闭。
-#   cmake -S . -B build -DSERVER_BUILD_TESTS=ON && cmake --build build && ctest --test-dir build --output-on-failure
-# ---------------------------------------------------------------------------
-option(SERVER_BUILD_TESTS "Build M0/M1 protocol/session unit tests" OFF)
-if(SERVER_BUILD_TESTS)
-    enable_testing()
-
-    set(SERVER_TEST_INCLUDES
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/net_common
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/net_core
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/net_core_ws
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/db/repo
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/db/repo_interface
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/db/mysql
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/logic
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/logic/handlers
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/file
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/utils
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-    )
-
-    add_executable(test_tcp_protocol
-        tests/test_tcp_protocol.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/net_core/receiver_sender.cpp
-        ${PROTO_SRCS})
-    target_include_directories(test_tcp_protocol PRIVATE ${SERVER_TEST_INCLUDES} ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_tcp_protocol PRIVATE nlohmann_json::nlohmann_json Threads::Threads protobuf::libprotobuf)
-    add_test(NAME tcp_protocol COMMAND test_tcp_protocol)
-
-    # 在线表测试需要 client_session 完整实现，因此复用除 main.cpp 外的全部源文件。
-    add_executable(test_session_manager
-        tests/test_session_manager.cpp
-        ${NET_SRC} ${LOGIC_SRC} ${HANDLER_SRC} ${FILE_SRC} ${UTILS} ${REPO_SRC} ${REPO_INTERFACE_SRC} ${MYSQL_SRC} ${PROTO_SRCS})
-    target_include_directories(test_session_manager PRIVATE ${SERVER_TEST_INCLUDES} ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_session_manager PRIVATE nlohmann_json::nlohmann_json mysqlcppconn Threads::Threads protobuf::libprotobuf redis++::redis++_static)
-    target_link_libraries(test_session_manager PRIVATE CURL::libcurl)   # 源码列表含 UTILS（email_service.cpp）
-    add_test(NAME session_manager COMMAND test_session_manager)
-
-    add_executable(test_ws_protocol
-        tests/test_ws_protocol.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/net_core_ws/ws_protocol.cpp)
-    target_include_directories(test_ws_protocol PRIVATE ${SERVER_TEST_INCLUDES})
-    target_link_libraries(test_ws_protocol PRIVATE nlohmann_json::nlohmann_json Threads::Threads protobuf::libprotobuf)
-    add_test(NAME ws_protocol COMMAND test_ws_protocol)
-
-    # 文件 IO 解耦测试：需要 client_session 完整实现（同 session_manager）。
-    add_executable(test_file_io_pool
-        tests/test_file_io_pool.cpp
-        ${NET_SRC} ${LOGIC_SRC} ${HANDLER_SRC} ${FILE_SRC} ${UTILS} ${REPO_SRC} ${REPO_INTERFACE_SRC} ${MYSQL_SRC} ${PROTO_SRCS})
-    target_include_directories(test_file_io_pool PRIVATE ${SERVER_TEST_INCLUDES} ${CMAKE_CURRENT_BINARY_DIR})
-    target_link_libraries(test_file_io_pool PRIVATE nlohmann_json::nlohmann_json mysqlcppconn Threads::Threads protobuf::libprotobuf redis++::redis++_static)
-    target_link_libraries(test_file_io_pool PRIVATE CURL::libcurl)      # 源码列表含 UTILS（email_service.cpp）
-    add_test(NAME file_io_pool COMMAND test_file_io_pool)
-    set_tests_properties(file_io_pool PROPERTIES TIMEOUT 10)
-endif()

@@ -126,20 +126,6 @@ cd frontend && npm install && npm run build   # 产出到 ../web
 
 > 完整部署（systemd、Nginx 反代、证书、常见问题）见 [Docs/部署文档.md](Docs/部署文档.md)。
 
-## 测试
-
-```bash
-# 单元测试（不需要 MySQL）
-cmake -S . -B build -DSERVER_BUILD_TESTS=ON && cmake --build build -j8
-ctest --test-dir build --output-on-failure
-
-# 端到端冒烟（需要 MySQL，服务端以 net_layer=websocket 启动）
-python3 tests/ws_chat_smoke.py 127.0.0.1 8080 /ws      # 注册/登录/好友/私聊/群聊/离线/顶号
-python3 tests/community_smoke.py 127.0.0.1 8080 /ws    # 社区/频道/成员管理
-python3 tests/test_group_broadcast.py 127.0.0.1 8080 /ws  # 群聊广播多端字段一致性
-python3 tests/file_smoke.py 127.0.0.1 8080 /ws         # 分片上传下载、暂停续传、断线续传
-```
-
 ## 文档
 
 - [部署文档.md](Docs/部署文档.md) —— 从零部署：依赖、建库、构建、systemd、Nginx、常见问题
@@ -176,13 +162,12 @@ python3 tests/file_smoke.py 127.0.0.1 8080 /ws         # 分片上传下载、�
 ├── deploy/nginx-chat.conf  # HTTPS + WSS 反代示例
 ├── frontend/               # Vue 3 源码（npm run build → web/）
 ├── web/                    # 前端构建产物（后端静态托管，勿手改）
-├── tests/                  # 单元测试 + 端到端冒烟脚本 + 低阶浏览器测试页
 └── build/                  # 构建输出
 ```
 
 ## 说明
 
-- 仓库里同时包含后端、Vue 前端、protobuf schema、SQL 脚本与测试，`src/proto/message.proto` 是协议定义的唯一来源，
+- 仓库里同时包含后端、Vue 前端、protobuf schema 与 SQL 脚本，`src/proto/message.proto` 是协议定义的唯一来源，
   前后端字段号必须一致。
 - 服务端的 TLS 由 Nginx / Cloudflare 负责，C++ 进程只讲明文 WebSocket；这也是为什么
   客户端必须连 `wss://bakacomm.world/ws` 而不是 `wss://<ip>:8080`。

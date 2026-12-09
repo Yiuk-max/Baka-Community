@@ -104,7 +104,7 @@ RedisPool（src/utils/redis_client.*：持有 sw::redis::Redis，自带连接池
   （`ConnectionOptions` + `ConnectionPoolOptions`），池满 `wait_timeout=50ms` 快速失败
   （缓存层捕获后降级，不阻塞业务线程）。
 - C++17 客户端：`redis-plus-plus`（基于 hiredis），经 CMake `FetchContent` 拉取
-  `hiredis v1.4.1` + `redis-plus-plus 1.3.15` 静态链接；`server` 与 `test_session_manager` 均链接
+  `hiredis v1.4.1` + `redis-plus-plus 1.3.15` 静态链接；`server` 链接
   `redis++::redis++_static`。
 - `configure.json` 增加 `redis` 段：
 
@@ -362,8 +362,8 @@ RedisPool（src/utils/redis_client.*：持有 sw::redis::Redis，自带连接池
 ## 7. 测试与验证
 
 **已执行（C1/C2/C4）**：
-- ✅ `tests/ws_chat_smoke.py` 在 `redis.enabled=true/false` 下全量通过。
-- ✅ C1：群聊广播回填成员、拉人 DEL、下次群聊回填新成员（`test_group_broadcast.py` + redis-cli 验证）。
+- ✅ 在 `redis.enabled=true/false` 下业务回归全量通过。
+- ✅ C1：群聊广播回填成员、拉人 DEL、下次群聊回填新成员（群聊广播回归 + redis-cli 验证）。
 - ✅ C2：加好友触发 `load_account` 回填；`change_name` 后 key 被 DEL；`show` 再回填新昵称。
 - ✅ C4：注册回填、换绑 DEL 旧/SET 新、负结果不缓存、新邮箱登录。
 - ✅ 降级：`redis.enabled=false` 时 `[RedisPool] disabled`，冒烟全通过。

@@ -40,7 +40,7 @@ jobs:
       - name: Configure
         run: |
           # 独立构建目录：仓库里的 build/ 只用于放产物，不参与 CI
-          cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release -DSERVER_BUILD_TESTS=OFF
+          cmake -S . -B build-ci -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
         run: cmake --build build-ci --target server -j 4
