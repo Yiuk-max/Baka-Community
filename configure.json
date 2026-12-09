@@ -35,7 +35,11 @@
         "max_file_size": 536870912,
         "max_storage_size": 10737418240,
         "max_avatar_size": 10485760,
-        "transfer_timeout_seconds": 1800
+        "transfer_timeout_seconds": 1800,
+        "io_threads": 2,
+        "io_queue_max": 64,
+        "io_session_queue_max": 16,
+        "io_session_queue_bytes": 33554432
     },
     "email": {
         "api_key": ""

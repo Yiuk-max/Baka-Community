@@ -1,5 +1,9 @@
 #pragma once
 #include "total.h"
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <utility>
 #include "account.h"
 #include "client_transport.h"
 #include "chat_message_data.h"
@@ -34,6 +38,16 @@ private:
     //===============消息处理器===============
     std::unordered_map<std::string,std::unique_ptr<Message_handler>> handlers_;
     void init_();
+
+    //===============文件 IO 池（与业务线程池解耦）===============
+    // 文件类消息不再占用业务线程池：先按会话 FIFO 排队，再由专用小 IO 池串行执行。
+    // 串行是语义要求：FileService::uploads_ 无锁，且 upload_done 依赖前面分片已落盘。
+    void dispatch_message(const std::string& type, chat_proto::Envelope& msg, std::string& file_data);
+    void run_file_tasks();                                      // 会话内串行消费（只允许一个 drain 在跑）
+    std::mutex                          file_task_mtx_;
+    std::deque<std::pair<std::function<void()>, std::size_t>> file_tasks_;
+    std::size_t                         file_tasks_bytes_ = 0;
+    bool                                file_task_draining_ = false;
 
 public:
     //===============传输端口===============
@@ -73,6 +87,13 @@ public:
     //===============消息分发===============
     // 接收驱动：由 connection::process_incoming 回调；负责解析 protobuf 并策略分发到 handlers_
     void on_message(const std::string& payload, std::string file_data);
+
+    //===============文件 IO 池（与业务线程池解耦）===============
+    // 提交一个文件任务到本会话的 FIFO 队列（由专用小 IO 池消费）。
+    // 返回 false 表示会话队列已满（调用方应背压）；IO 池未启用时也会返回 false，
+    // 调用方退回业务线程同步执行（等同改造前的行为）。
+    bool enqueue_file_task(std::function<void()> task, std::size_t bytes);
+    void clear_file_tasks();                                    // 断线时清空待处理任务
 
     //===============发送端口===============
     void package_message(const std::string& message,std::string type);

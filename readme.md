@@ -119,6 +119,10 @@ cd frontend && npm install && npm run build   # 产出到 ../web
 5. 数据库连接池：`database.*`（`db_conn_count`）。
 6. Redis：`redis.enabled/host/port/db/pool_size/timeout_ms`，关掉后回退纯 MySQL。
 7. 文件存储：`file_storage.*`（分片大小、单文件上限、传输超时等）。
+8. 文件传输 IO 池（与业务线程解耦）：`file_storage.io_threads`（默认 2，`0` = 关闭解耦、
+   文件退回业务线程）、`io_queue_max`（池队列上限，默认 64）、
+   `io_session_queue_max` / `io_session_queue_bytes`（单连接待处理文件任务上限，默认 16 条 / 32 MiB，
+   超出即背压丢帧并回一条 system 提示）。
 
 > 完整部署（systemd、Nginx 反代、证书、常见问题）见 [Docs/部署文档.md](Docs/部署文档.md)。
 
@@ -164,6 +168,7 @@ python3 tests/file_smoke.py 127.0.0.1 8080 /ws         # 分片上传下载、�
 │   ├── proto/              # message.proto（协议唯一来源）
 │   ├── logic/              # 业务层：account / group / social_module + handlers（各类型消息处理器）
 │   ├── db/                 # mysql 连接池 / repo_interface 契约 / repo MySQL 实现
+│   ├── file/               # 文件存储、文件业务、传输 watchdog、专用小 IO 池
 │   └── utils/              # 线程池、配置、Redis 客户端与缓存
 ├── include/total.h         # 基础公共头
 ├── configure.json          # 运行配置

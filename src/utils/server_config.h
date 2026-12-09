@@ -17,7 +17,9 @@
 //       host / port / user / password / dbname / db_conn_count(默认 4)
 //   - file_storage        : object 文件存储配置
 //       root / chunk_size / max_chunk_size / max_file_size /
-//       max_storage_size / max_avatar_size / transfer_timeout_seconds
+//       max_storage_size / max_avatar_size / transfer_timeout_seconds /
+//       io_threads(专用小 IO 池线程数，0=关闭解耦) / io_queue_max(池队列上限) /
+//       io_session_queue_max / io_session_queue_bytes（单会话待处理文件任务上限）
 //
 // 用法：ServerConfig::get_instance().net_layer()
 //       ServerConfig::get_instance().db_conn_count()
@@ -70,6 +72,12 @@ public:
     uint64_t    file_max_avatar_size() const;   // 头像文件上限（默认 10 MiB）
     int         file_transfer_timeout_seconds() const; // 传输超时（watchdog，默认 1800s）
 
+    // ---- 文件传输专用小 IO 池（与业务线程池解耦）----
+    int         file_io_threads() const;               // IO 池线程数（默认 2；0 = 关闭，文件退回业务线程）
+    std::size_t file_io_queue_max() const;             // IO 池全局任务队列上限（默认 64）
+    std::size_t file_io_session_queue_max() const;     // 单会话待处理文件任务条数上限（默认 16）
+    std::size_t file_io_session_queue_bytes() const;   // 单会话待处理文件任务字节上限（默认 16 MiB）
+
     // ---- 邮件配置 ----
     std::string resend_api_key() const;    // Resend API Key（必须配置，否则发信跳过）
 
@@ -115,6 +123,10 @@ private:
     uint64_t    file_max_storage_size_ = 10ULL * 1024 * 1024 * 1024;
     uint64_t    file_max_avatar_size_  = 10ULL * 1024 * 1024;
     int         file_transfer_timeout_seconds_ = 1800;
+    int         file_io_threads_               = 2;
+    std::size_t file_io_queue_max_             = 64;
+    std::size_t file_io_session_queue_max_     = 16;
+    std::size_t file_io_session_queue_bytes_   = 32ULL * 1024 * 1024;
 
     // 邮件配置
     std::string resend_api_key_ = "";   // Resend API Key，空串表示未配置（发信功能关闭）

@@ -133,4 +133,12 @@ if(SERVER_BUILD_TESTS)
     target_include_directories(test_ws_protocol PRIVATE ${SERVER_TEST_INCLUDES})
     target_link_libraries(test_ws_protocol PRIVATE nlohmann_json::nlohmann_json Threads::Threads protobuf::libprotobuf)
     add_test(NAME ws_protocol COMMAND test_ws_protocol)
+
+    # 文件 IO 解耦测试：需要 client_session 完整实现（同 session_manager）。
+    add_executable(test_file_io_pool
+        tests/test_file_io_pool.cpp
+        ${NET_SRC} ${LOGIC_SRC} ${HANDLER_SRC} ${FILE_SRC} ${UTILS} ${REPO_SRC} ${REPO_INTERFACE_SRC} ${MYSQL_SRC} ${PROTO_SRCS})
+    target_include_directories(test_file_io_pool PRIVATE ${SERVER_TEST_INCLUDES} ${CMAKE_CURRENT_BINARY_DIR})
+    target_link_libraries(test_file_io_pool PRIVATE nlohmann_json::nlohmann_json mysqlcppconn Threads::Threads protobuf::libprotobuf redis++::redis++_static)
+    add_test(NAME file_io_pool COMMAND test_file_io_pool)
 endif()

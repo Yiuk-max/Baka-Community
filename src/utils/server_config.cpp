@@ -60,6 +60,10 @@ void ServerConfig::load(const std::string& path) {
             if (f.contains("max_storage_size"))         file_max_storage_size_ = f["max_storage_size"].get<uint64_t>();
             if (f.contains("max_avatar_size"))          file_max_avatar_size_ = f["max_avatar_size"].get<uint64_t>();
             if (f.contains("transfer_timeout_seconds")) file_transfer_timeout_seconds_ = f["transfer_timeout_seconds"].get<int>();
+            if (f.contains("io_threads"))              file_io_threads_             = f["io_threads"].get<int>();
+            if (f.contains("io_queue_max"))            file_io_queue_max_           = f["io_queue_max"].get<std::size_t>();
+            if (f.contains("io_session_queue_max"))    file_io_session_queue_max_   = f["io_session_queue_max"].get<std::size_t>();
+            if (f.contains("io_session_queue_bytes"))  file_io_session_queue_bytes_ = f["io_session_queue_bytes"].get<std::size_t>();
         }
         // 邮件配置（嵌套于 "email" 对象）
         if (cfg.contains("email") && cfg["email"].is_object()) {
@@ -78,6 +82,11 @@ void ServerConfig::load(const std::string& path) {
     if (db_conn_count_ < 1)         db_conn_count_ = 1;
     if (heartbeat_interval_ < 1)    heartbeat_interval_ = 1;
     if (max_connections_ < 1)       max_connections_ = 1;
+    // 文件 IO 池：线程数允许为 0（关闭解耦），其余上限不能用 0 否则一直抱错。
+    if (file_io_threads_ < 0)                 file_io_threads_ = 0;
+    if (file_io_queue_max_ == 0)              file_io_queue_max_ = 64;
+    if (file_io_session_queue_max_ == 0)      file_io_session_queue_max_ = 16;
+    if (file_io_session_queue_bytes_ == 0)    file_io_session_queue_bytes_ = 32ULL * 1024 * 1024;
     if (business_threads_ < 1)      business_threads_ = 1;
     if (redis_pool_size_ < 1)       redis_pool_size_ = 1;
     if (redis_timeout_ms_ < 1)      redis_timeout_ms_ = 200;
@@ -233,6 +242,26 @@ uint64_t ServerConfig::file_max_avatar_size() const {
 int ServerConfig::file_transfer_timeout_seconds() const {
     std::lock_guard<std::mutex> lock(mtx_);
     return file_transfer_timeout_seconds_;
+}
+
+int ServerConfig::file_io_threads() const {
+    std::lock_guard<std::mutex> lock(mtx_);
+    return file_io_threads_;
+}
+
+std::size_t ServerConfig::file_io_queue_max() const {
+    std::lock_guard<std::mutex> lock(mtx_);
+    return file_io_queue_max_;
+}
+
+std::size_t ServerConfig::file_io_session_queue_max() const {
+    std::lock_guard<std::mutex> lock(mtx_);
+    return file_io_session_queue_max_;
+}
+
+std::size_t ServerConfig::file_io_session_queue_bytes() const {
+    std::lock_guard<std::mutex> lock(mtx_);
+    return file_io_session_queue_bytes_;
 }
 
 std::string ServerConfig::resend_api_key() const {

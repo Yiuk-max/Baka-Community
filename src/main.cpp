@@ -9,6 +9,7 @@
 #include "ws_server.h"
 #include "redis_client.h"
 #include "file_watchdog.h"
+#include "file_io_pool.h"
 #include <cerrno>
 #include <curl/curl.h>
 
@@ -82,6 +83,11 @@ int main(){
     // 启动文件传输 watchdog：定期清理超时会话与 tmp 临时文件。
     FileTransferWatchdog::get_instance().start();
 
+    // 文件传输专用小 IO 池：必须在两套网络层接客之前初始化，
+    // 否则第一波上传会因为池未启动而退回业务线程。
+    FileIoExecutor::get_instance().init(ServerConfig::get_instance().file_io_threads(),
+                                        ServerConfig::get_instance().file_io_queue_max());
+
     const std::string net_layer = ServerConfig::get_instance().net_layer();
     int result = 0;
     if (net_layer == "websocket") {
@@ -96,6 +102,9 @@ int main(){
 
     // 必须在 main 返回前 join watchdog；否则 std::thread 析构会触发 std::terminate。
     FileTransferWatchdog::get_instance().stop();
+    // 网络层已停（其中会 stop 各自的业务池），最后停文件 IO 池：
+    // 此时不会再有新的文件任务提交，stop_pool 会把队列里剩下的任务跑完再返回。
+    FileIoExecutor::get_instance().stop();
     curl_global_cleanup();
     return result;
 }

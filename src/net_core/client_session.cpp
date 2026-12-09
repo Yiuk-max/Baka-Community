@@ -1,6 +1,17 @@
 #include "client_session.h"
 #include "session_manager.h"
 #include "file_service.h"
+#include "file_io_pool.h"
+#include "server_config.h"
+
+namespace {
+// 文件类消息统一由 File_handler 处理，全部走专用小 IO 池。
+// 所有 file_* 必须进同一个会话级 FIFO：FileService::uploads_ 无锁，
+// 且 upload_done / cancel 等依赖前面分片的执行顺序，拆到两个池会破坏这个前提。
+bool is_file_io_type(const std::string& type) {
+    return type.size() > 5 && type.compare(0, 5, "file_") == 0;
+}
+} // namespace
 
 // client_session 只依赖传输端口；TCP connection（以及后续 WsSession）负责具体协议。
 void client_session::set_transport(const std::shared_ptr<IClientTransport>& transport){
@@ -19,6 +30,8 @@ void client_session::on_disconnected(){
         logged_in_uid_ = -1;
     }
     session_manager::get_instance().remove_online_if_same(uid, this);
+    // 断线后未执行的文件任务全部丢弃：不再为已断开的连接做磁盘/DB 工作。
+    clear_file_tasks();
     // account/social 保留到正在执行的业务任务结束并随会话析构，避免断线清理
     // 与该任务并发 reset 同一 shared_ptr；在线表已经在上面及时移除。
 }
@@ -155,13 +168,102 @@ void client_session::on_message(const std::string& payload, std::string file_dat
         return;
     }
 
+    // 文件类：分片写盘/读盘、整文件 sha256、存储淘汰都是阻塞磁盘操作，
+    // 提交给专用小 IO 池，不再占用业务线程池（心跳/聊天/登录不受上传影响）。
+    if (is_file_io_type(type) && FileIoExecutor::get_instance().started()) {
+        const std::size_t weight = file_data.size();
+        std::function<void()> task =
+            [self = shared_from_this(), type, msg = std::move(msg), file_data = std::move(file_data)]() mutable {
+                self->dispatch_message(type, msg, file_data);
+            };
+        if (enqueue_file_task(std::move(task), weight)) {
+            return;
+        }
+        // 会话队列已满：背压。直接丢弃这一帧，让客户端重试/续传，
+        // 不阻塞业务线程，也不把分片堆在内存里。
+        std::cerr << "[file io] session queue full, dropping " << type
+                  << " (" << weight << " bytes)" << std::endl;
+        package_message("Server is busy with file transfers, please retry later.\n", "system");
+        return;
+    }
+
+    dispatch_message(type, msg, file_data);
+}
+
+// 按 type 找到 handler 并处理；文件类消息会在 IO 池里调用到这里。
+void client_session::dispatch_message(const std::string& type, chat_proto::Envelope& msg, std::string& file_data) {
     auto handler_it = handlers_.find(type);
     if (handler_it != handlers_.end()) {
         handler_it->second->handle_message(msg, *this, file_data);
     } else {
         std::string fail = "Unknown command type.\n";
-        package_message(fail,"system");
+        package_message(fail, "system");
     }
+}
+
+// ------------------------------------------------------------
+// 文件任务队列：入队 + 保证会话内只有一个 drain 在跑（FIFO）。
+// 返回 false 表示会话队列已满（背压）或 IO 池未启用。
+// ------------------------------------------------------------
+bool client_session::enqueue_file_task(std::function<void()> task, std::size_t bytes) {
+    auto& io = FileIoExecutor::get_instance();
+    if (!io.started()) {
+        return false;
+    }
+    const std::size_t max_count = ServerConfig::get_instance().file_io_session_queue_max();
+    const std::size_t max_bytes = ServerConfig::get_instance().file_io_session_queue_bytes();
+    {
+        std::lock_guard<std::mutex> lock(file_task_mtx_);
+        if (file_tasks_.size() >= max_count || file_tasks_bytes_ + bytes > max_bytes) {
+            return false;
+        }
+        file_tasks_.emplace_back(std::move(task), bytes);
+        file_tasks_bytes_ += bytes;
+        if (file_task_draining_) {
+            return true;   // 已有 drain 在跑，剩下的交给它按序消费
+        }
+        file_task_draining_ = true;
+    }
+
+    // 提交 drain 任务；self 强引用保证排队期间会话不被析构。
+    auto self = shared_from_this();
+    if (io.try_submit([self]() { self->run_file_tasks(); })) {
+        return true;
+    }
+    // 全局 IO 队列满：退化为在调用方线程里按序跑完（等同改造前的行为，不丢帧）。
+    // 仍由 draining 标记保证同一会话只有一个消费者。
+    std::cerr << "[file io] global queue full, running file tasks inline" << std::endl;
+    run_file_tasks();
+    return true;
+}
+
+void client_session::run_file_tasks() {
+    for (;;) {
+        std::function<void()> task;
+        {
+            std::lock_guard<std::mutex> lock(file_task_mtx_);
+            if (file_tasks_.empty()) {
+                file_task_draining_ = false;
+                return;
+            }
+            task = std::move(file_tasks_.front().first);
+            file_tasks_bytes_ -= file_tasks_.front().second;
+            file_tasks_.pop_front();
+        }
+        if (!is_online()) {
+            // 会话已断/被顶号：剩余任务不再执行（磁盘与 DB 工作白做，还可能写出半成品）。
+            clear_file_tasks();
+            return;
+        }
+        task();
+    }
+}
+
+void client_session::clear_file_tasks() {
+    std::lock_guard<std::mutex> lock(file_task_mtx_);
+    file_tasks_.clear();
+    file_tasks_bytes_ = 0;
+    file_task_draining_ = false;
 }
 
 //===============生命周期===============
