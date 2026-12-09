@@ -342,6 +342,8 @@ const IMAGE_FILE_PATTERN = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i
 const VIDEO_FILE_PATTERN = /\.(?:avi|flv|m4v|mkv|mov|mp4|ogv|webm|wmv)$/i
 const isImageAttachment = (file) => file?.type === 'image' || String(file?.mime || '').startsWith('image/') || IMAGE_FILE_PATTERN.test(String(file?.name || ''))
 const isVideoAttachment = (file) => file?.type === 'video' || String(file?.mime || '').startsWith('video/') || VIDEO_FILE_PATTERN.test(String(file?.name || ''))
+// 下载图标：统一用 icons.js 里的 download 图标，图片 / 视频 / 文件 / 大图查看器共用
+const downloadGlyph = () => h(Icon, { name: 'download' })
 const MessageRow = (props) => {
   const record = props.record
   const recall = recalled.value[record.id]
@@ -401,7 +403,10 @@ const MessageRow = (props) => {
   const images = [...(props.images?.length ? props.images : (record.images || [])), ...fileImages]
   if (images.length) {
     content.push(h('div', { class: 'message-images' }, images.map((img) => img.url
-      ? h('button', { type: 'button', class: 'message-image-open', title: img.name, key: img.fileId || img.url, 'data-url': img.url, 'data-name': img.name, 'data-file-id': img.fileId || '', 'data-size': img.size || 0, onClick: () => openLightbox(img) }, h('img', { src: img.url, alt: img.name }))
+      ? h('div', { class: 'message-image-wrap', key: img.fileId || img.url }, [
+          h('button', { type: 'button', class: 'message-image-open', title: img.name, 'data-url': img.url, 'data-name': img.name, 'data-file-id': img.fileId || '', 'data-size': img.size || 0, onClick: () => openLightbox(img) }, h('img', { src: img.url, alt: img.name })),
+          h('button', { type: 'button', class: 'message-image-download', 'data-action': 'download', 'data-url': img.url, 'data-name': img.name, 'data-file-id': img.fileId || '', 'data-size': img.size || 0, title: t('下载'), 'aria-label': t('下载 {0}', img.name) }, downloadGlyph())
+        ])
       : h('div', { class: ['message-image-loading', { failed: img.previewFailed }], key: img.fileId || img.name }, [
           h('span', null, img.previewFailed ? '!' : '▧'),
           h('small', null, img.previewFailed ? t('图片加载失败') : t('图片加载中…')),
@@ -415,8 +420,7 @@ const MessageRow = (props) => {
     }, [
       h('div', { class: 'video-cover-art', 'aria-hidden': 'true' }, [h('span', { class: 'video-cover-play' }, '▶'), h('b', null, 'VIDEO')]),
       h('div', { class: 'video-cover-info' }, [h('b', { title: video.name }, video.name), h('small', null, formatFileSize(video.size || 0))]),
-      h('button', { type: 'button', class: 'video-cover-download', 'data-action': 'download', 'data-name': video.name, 'data-file-id': video.fileId || '', 'data-size': video.size || 0, title: t('下载'), 'aria-label': t('下载 {0}', video.name) },
-        h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M12 4v11m-5-5 5 5 5-5M5 20h14' })))
+      h('button', { type: 'button', class: 'video-cover-download', 'data-action': 'download', 'data-name': video.name, 'data-file-id': video.fileId || '', 'data-size': video.size || 0, title: t('下载'), 'aria-label': t('下载 {0}', video.name) }, downloadGlyph())
     ]))))
   }
   const downloadableFiles = files.filter((file) => !isImageAttachment(file) && !isVideoAttachment(file))
@@ -429,8 +433,7 @@ const MessageRow = (props) => {
         h('a', { href: file.url || '#', download: file.name, title: file.name }, file.name),
         h('small', {}, formatFileSize(file.size || 0))
       ]),
-      h('button', { type: 'button', class: 'message-file-download', 'data-action': 'download', 'data-url': file.url || '', 'data-name': file.name, 'data-file-id': file.fileId || '', 'data-size': file.size || 0, title: '下载', 'aria-label': t('下载 {0}', file.name) },
-        h('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, h('path', { d: 'M12 4v11m-5-5 5 5 5-5M5 20h14' })))
+      h('button', { type: 'button', class: 'message-file-download', 'data-action': 'download', 'data-url': file.url || '', 'data-name': file.name, 'data-file-id': file.fileId || '', 'data-size': file.size || 0, title: '下载', 'aria-label': t('下载 {0}', file.name) }, downloadGlyph())
     ]))))
   }
   return h('article', { class: ['message', { grouped: record.grouped, 'has-reply': !!record.reply }], 'data-message-id': record.id }, [
@@ -845,7 +848,7 @@ const openContextMenu = (event) => {
   if (!row || row.dataset.recalled) { contextMenu.value = null; return }
   const id = row.dataset.messageId
   // 右键落在文件卡片 / 图片上时，菜单里多一项「下载」
-  const attachment = event.target.closest?.('.message-file, .message-images a, .message-video-cover')
+  const attachment = event.target.closest?.('.message-file, .message-image-wrap, .message-video-cover')
   const record = api.activeConversation.value?.messages.find((item) => String(item.id) === String(id))
   contextMenu.value = {
     id,
@@ -1065,6 +1068,8 @@ const appendEmoji = (emoji) => {
 }
 // —— 图片查看器（lightbox）：滚轮缩放、拖动平移、左右切换已加载图片、X/Esc 关闭 ——
 const lightbox = ref(null)  // null 或 { images:[{url,name,fileId}], index, scale, dx, dy, dragging }
+const lightboxStage = ref(null)
+const lightboxImage = ref(null)
 const collectLoadedImages = () => {
   const records = api.activeConversation.value?.messages || []
   const seen = new Set()
@@ -1116,7 +1121,19 @@ const lightboxWheel = (event) => {
   if (!lb) return
   const factor = event.deltaY < 0 ? 1.2 : 1 / 1.2
   lb.scale = Math.min(8, Math.max(1, lb.scale * factor))
-  if (lb.scale <= 1) { lb.dx = 0; lb.dy = 0 }
+  if (lb.scale <= 1) { lb.dx = 0; lb.dy = 0; return }
+  clampLightboxPan()
+}
+// 平移边界：放大后最多拖到图片边缘贴住舞台边，避免整张图被拖到看不见的地方
+const clampLightboxPan = () => {
+  const lb = lightbox.value
+  const stage = lightboxStage.value
+  const img = lightboxImage.value
+  if (!lb || !stage || !img) return
+  const maxX = Math.max(0, (img.offsetWidth * lb.scale - stage.clientWidth) / 2)
+  const maxY = Math.max(0, (img.offsetHeight * lb.scale - stage.clientHeight) / 2)
+  lb.dx = Math.min(maxX, Math.max(-maxX, lb.dx))
+  lb.dy = Math.min(maxY, Math.max(-maxY, lb.dy))
 }
 const lightboxDragStart = (event) => {
   const lb = lightbox.value
@@ -1133,12 +1150,19 @@ const lightboxDragMove = (event) => {
   if (!lb || !lb.dragging) return
   lb.dx = lb.startDx + (event.clientX - lb.startX)
   lb.dy = lb.startDy + (event.clientY - lb.startY)
+  clampLightboxPan()
 }
 const lightboxDragEnd = () => {
   const lb = lightbox.value
   if (lb) lb.dragging = false
   window.removeEventListener('mousemove', lightboxDragMove)
   window.removeEventListener('mouseup', lightboxDragEnd)
+}
+// 下载当前查看的大图
+const downloadLightboxImage = () => {
+  const lb = lightbox.value
+  const img = lb?.images[lb.index]
+  if (img) downloadAttachment({ url: img.url, name: img.name, fileId: img.fileId })
 }
 const toggleEmojiPanel = (event) => {
   event.stopPropagation()
@@ -1979,8 +2003,9 @@ const confirmAvatarCrop = () => {
     <button class="lightbox-close" :aria-label="t('关闭')" :title="t('关闭')" @click="closeLightbox">×</button>
     <button v-if="lightbox.images.length > 1" class="lightbox-nav lightbox-prev" :aria-label="t('上一张')" :title="t('上一张')" @click.stop="lightboxPrev">‹</button>
     <button v-if="lightbox.images.length > 1" class="lightbox-nav lightbox-next" :aria-label="t('下一张')" :title="t('下一张')" @click.stop="lightboxNext">›</button>
-    <div class="lightbox-stage" :class="{ dragging: lightbox.dragging }" @mousedown="lightboxDragStart">
-      <img v-if="lightbox.images[lightbox.index]" :src="lightbox.images[lightbox.index].url" :alt="lightbox.images[lightbox.index].name" class="lightbox-image" :style="{ transform: `translate(${lightbox.dx}px, ${lightbox.dy}px) scale(${lightbox.scale})` }" draggable="false" />
+    <button class="lightbox-download" :aria-label="t('下载')" :title="t('下载')" @click.stop="downloadLightboxImage"><Icon name="download"/><span>{{ t('下载') }}</span></button>
+    <div ref="lightboxStage" class="lightbox-stage" :class="{ dragging: lightbox.dragging }" @mousedown="lightboxDragStart">
+      <img v-if="lightbox.images[lightbox.index]" ref="lightboxImage" :src="lightbox.images[lightbox.index].url" :alt="lightbox.images[lightbox.index].name" class="lightbox-image" :style="{ transform: `translate(${lightbox.dx}px, ${lightbox.dy}px) scale(${lightbox.scale})` }" draggable="false" />
     </div>
     <div class="lightbox-meta">
       <span v-if="lightbox.images.length > 1" class="lightbox-count">{{ lightbox.index + 1 }} / {{ lightbox.images.length }}</span>
@@ -2039,18 +2064,18 @@ const confirmAvatarCrop = () => {
 .message-image-loading button{height:28px;padding:0 10px;border-radius:5px;background:#303137;color:#dfe0e5;font-size:11px}
 .message-image-loading button:hover{background:#3b3d45;color:#fff}
 .message-videos{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:8px}
-.message-video-cover{width:min(440px,100%);height:126px;display:grid;grid-template-columns:176px minmax(0,1fr) 34px;align-items:center;gap:12px;padding:10px;border:1px solid #34363e;border-radius:8px;background:#202126}
+.message-video-cover{position:relative;width:min(440px,100%);height:126px;display:grid;grid-template-columns:176px minmax(0,1fr);align-items:center;gap:12px;padding:10px;border:1px solid #34363e;border-radius:8px;background:#202126}
 .video-cover-art{position:relative;width:176px;height:104px;display:grid;place-items:center;overflow:hidden;border-radius:6px;background:linear-gradient(145deg,#191b21,#313541);color:#fff}
 .video-cover-art::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent,#090a0d99)}
 .video-cover-play{position:relative;z-index:1;width:40px;height:40px;display:grid;place-items:center;padding-left:3px;border-radius:50%;background:#111216cc;color:#fff;font-size:17px}
 .video-cover-art>b{position:absolute;z-index:1;right:7px;bottom:6px;padding:2px 5px;border-radius:3px;background:#111216cc;color:#cfd1d8;font-size:9px}
-.video-cover-info{min-width:0;display:grid;gap:5px}
+.video-cover-info{min-width:0;display:grid;gap:5px;padding-right:28px}
 .video-cover-info>b{overflow:hidden;color:#e6e7eb;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
 .video-cover-info>small{color:#92949e;font-size:11px}
-.video-cover-download{width:30px;height:30px;display:grid;place-items:center;padding:0;border-radius:5px;background:transparent;color:#b5b7bf}
-.video-cover-download:hover{background:#303137;color:#fff}
+.video-cover-download{position:absolute;right:8px;bottom:8px;z-index:1;width:30px;height:30px;display:grid;place-items:center;padding:0;border-radius:6px;background:#111216b3;color:#dfe0e5;transition:background .15s ease,color .15s ease}
+.video-cover-download:hover{background:#111216e6;color:#fff}
 .video-cover-download svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-@media(max-width:560px){.message-video-cover{height:auto;grid-template-columns:112px minmax(0,1fr) 30px}.video-cover-art{width:112px;height:72px}}
+@media(max-width:560px){.message-video-cover{height:auto;grid-template-columns:112px minmax(0,1fr)}.video-cover-art{width:112px;height:72px}}
 /* —— 全局上传 / 下载进度弹窗（右下角）—— */
 .transfer-progress-panel{position:fixed;right:20px;bottom:96px;z-index:4200;display:flex;flex-direction:column;justify-content:flex-end;gap:10px;width:min(340px,calc(100vw - 24px));max-height:calc(100vh - 120px);overflow:auto;pointer-events:none}
 .transfer-progress-card{width:100%;min-width:280px;padding:12px 14px;border:1px solid #383a43;border-radius:8px;background:#1e1f24;box-shadow:0 10px 32px #000b;color:#dcdee3;pointer-events:auto}
@@ -2073,7 +2098,12 @@ const confirmAvatarCrop = () => {
 .transfer-progress-card.failed .transfer-progress-bar i{background:#ed4245}
 @media(max-width:520px){.transfer-progress-panel{right:12px;bottom:82px}.transfer-progress-card{min-width:0}}
 .message-images{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.message-image-wrap{position:relative;display:inline-flex;max-width:100%;line-height:0}
 .message-image-open{display:block;padding:0;border:0;background:transparent;cursor:zoom-in;overflow:hidden;border-radius:8px;max-width:100%}
+.message-image-download{position:absolute;right:8px;bottom:8px;z-index:1;width:30px;height:30px;display:grid;place-items:center;padding:0;border-radius:6px;background:#111216b3;color:#e8e9ed;transition:opacity .15s ease,background .15s ease,color .15s ease}
+.message-image-download:hover{background:#111216e6;color:#fff}
+.message-image-download svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(hover:hover){.message-image-download{opacity:0}.message-image-wrap:hover .message-image-download,.message-image-wrap:focus-within .message-image-download{opacity:1}}
 .message-image-open img{display:block;max-width:min(420px,100%);max-height:320px;object-fit:cover;border-radius:8px}
 .message-image-open:hover img{filter:brightness(.9)}
 .composer .composer-tools button.send-button{width:auto;min-width:60px;height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 10px;border-radius:4px;background:#5865f2;color:#fff;font-size:13px;font-weight:600;line-height:1;transition:background .15s ease,transform .05s ease}
@@ -2086,7 +2116,8 @@ const confirmAvatarCrop = () => {
 .composer-drop-hint b{font-size:14px;font-weight:600}
 .composer-drop-hint small{color:#a3a7c8;font-size:11px}
 .lightbox-backdrop{position:fixed;inset:0;z-index:6000;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;user-select:none}
-.lightbox-stage{position:relative;max-width:calc(100vw - 120px);max-height:calc(100vh - 120px);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.lightbox-stage{position:relative;max-width:calc(100vw - 120px);max-height:calc(100vh - 120px);display:flex;align-items:center;justify-content:center}
+/* 不要在这里加 overflow:hidden：缩放/平移后的图片必须能溢出舞台框，否则拖动时图片边缘会被裁掉 */
 .lightbox-image{display:block;max-width:calc(100vw - 120px);max-height:calc(100vh - 120px);object-fit:contain;cursor:grab}
 .lightbox-stage.dragging .lightbox-image{cursor:grabbing}
 .lightbox-close{position:absolute;right:20px;top:20px;width:44px;height:44px;border-radius:50%;background:#ffffff14;color:#fff;font-size:28px;line-height:1;z-index:2}
@@ -2095,6 +2126,10 @@ const confirmAvatarCrop = () => {
 .lightbox-nav:hover{background:#ffffff2b}
 .lightbox-prev{left:20px}
 .lightbox-next{right:20px}
+.lightbox-download{position:absolute;right:20px;bottom:20px;z-index:2;height:36px;display:inline-flex;align-items:center;gap:6px;padding:0 14px;border-radius:18px;background:#ffffff14;color:#e8e9ed;font-size:13px}
+.lightbox-download:hover{background:#ffffff2b;color:#fff}
+.lightbox-download svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:560px){.lightbox-download{right:12px;bottom:14px;height:34px;padding:0 12px;font-size:12px}.lightbox-hint{display:none}.lightbox-name{max-width:52vw}}
 .lightbox-meta{position:absolute;left:0;right:0;bottom:20px;display:flex;flex-direction:column;align-items:center;gap:4px;color:#cfd1d6;font-size:12px;pointer-events:none}
 .lightbox-count{color:#8b8d96;font-size:11px}
 .lightbox-name{max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e8e9ed;font-size:13px}
