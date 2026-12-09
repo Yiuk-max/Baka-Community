@@ -20,7 +20,7 @@ find_package(nlohmann_json REQUIRED)
 find_package(Boost 1.74 REQUIRED COMPONENTS system CONFIG)
 find_package(Threads REQUIRED)
 find_package(Protobuf REQUIRED)
-find_package(CURL REQUIRED)      # libcurl（Resend API 发信用）
+find_package(CURL REQUIRED)      # libcurl（Resend API 发信用；缺包请装 libcurl4-openssl-dev / libcurl-devel / curl-dev）
 
 # ---------------------------------------------------------------------------
 # Redis 缓存：redis-plus-plus（依赖 hiredis）。通过 FetchContent 拉取源码并静态链接，
@@ -125,6 +125,7 @@ if(SERVER_BUILD_TESTS)
         ${NET_SRC} ${LOGIC_SRC} ${HANDLER_SRC} ${FILE_SRC} ${UTILS} ${REPO_SRC} ${REPO_INTERFACE_SRC} ${MYSQL_SRC} ${PROTO_SRCS})
     target_include_directories(test_session_manager PRIVATE ${SERVER_TEST_INCLUDES} ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test_session_manager PRIVATE nlohmann_json::nlohmann_json mysqlcppconn Threads::Threads protobuf::libprotobuf redis++::redis++_static)
+    target_link_libraries(test_session_manager PRIVATE CURL::libcurl)   # 源码列表含 UTILS（email_service.cpp）
     add_test(NAME session_manager COMMAND test_session_manager)
 
     add_executable(test_ws_protocol
@@ -140,5 +141,6 @@ if(SERVER_BUILD_TESTS)
         ${NET_SRC} ${LOGIC_SRC} ${HANDLER_SRC} ${FILE_SRC} ${UTILS} ${REPO_SRC} ${REPO_INTERFACE_SRC} ${MYSQL_SRC} ${PROTO_SRCS})
     target_include_directories(test_file_io_pool PRIVATE ${SERVER_TEST_INCLUDES} ${CMAKE_CURRENT_BINARY_DIR})
     target_link_libraries(test_file_io_pool PRIVATE nlohmann_json::nlohmann_json mysqlcppconn Threads::Threads protobuf::libprotobuf redis++::redis++_static)
+    target_link_libraries(test_file_io_pool PRIVATE CURL::libcurl)      # 源码列表含 UTILS（email_service.cpp）
     add_test(NAME file_io_pool COMMAND test_file_io_pool)
 endif()
