@@ -344,6 +344,26 @@ const isImageAttachment = (file) => file?.type === 'image' || String(file?.mime 
 const isVideoAttachment = (file) => file?.type === 'video' || String(file?.mime || '').startsWith('video/') || VIDEO_FILE_PATTERN.test(String(file?.name || ''))
 // 下载图标：统一用 icons.js 里的 download 图标，图片 / 视频 / 文件 / 大图查看器共用
 const downloadGlyph = () => h(Icon, { name: 'download' })
+// CSS 的 max-width/max-height 会让图片实际尺寸小于容器（flex 收缩后容器比图片还宽），
+// 下载角标是靠右下角定位的，所以图片加载完 / 尺寸变化时把容器宽度同步成图片真实宽度。
+const syncImageWrapWidth = (el) => {
+  const wrap = el?.closest?.('.message-image-wrap')
+  if (wrap && el.offsetWidth) wrap.style.width = `${el.offsetWidth}px`
+}
+const imageWrapObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+  for (const entry of entries) syncImageWrapWidth(entry.target)
+})
+const handleAttachmentImageLoad = (event) => {
+  syncImageWrapWidth(event.target)
+  imageWrapObserver?.observe(event.target)
+}
+// 窗口变窄时容器会被 max-width 压小，变宽后需要先清掉写死的宽度再重新同步，否则图片不会恢复
+const resyncAllImageWraps = () => {
+  const wraps = [...document.querySelectorAll('.message-image-wrap')]
+  for (const wrap of wraps) wrap.style.width = ''
+  for (const wrap of wraps) syncImageWrapWidth(wrap.querySelector('img'))
+}
+window.addEventListener('resize', resyncAllImageWraps)
 const MessageRow = (props) => {
   const record = props.record
   const recall = recalled.value[record.id]
@@ -404,7 +424,7 @@ const MessageRow = (props) => {
   if (images.length) {
     content.push(h('div', { class: 'message-images' }, images.map((img) => img.url
       ? h('div', { class: 'message-image-wrap', key: img.fileId || img.url }, [
-          h('button', { type: 'button', class: 'message-image-open', title: img.name, 'data-url': img.url, 'data-name': img.name, 'data-file-id': img.fileId || '', 'data-size': img.size || 0, onClick: () => openLightbox(img) }, h('img', { src: img.url, alt: img.name })),
+          h('button', { type: 'button', class: 'message-image-open', title: img.name, 'data-url': img.url, 'data-name': img.name, 'data-file-id': img.fileId || '', 'data-size': img.size || 0, onClick: () => openLightbox(img) }, h('img', { src: img.url, alt: img.name, onLoad: handleAttachmentImageLoad })),
           h('button', { type: 'button', class: 'message-image-download', 'data-action': 'download', 'data-url': img.url, 'data-name': img.name, 'data-file-id': img.fileId || '', 'data-size': img.size || 0, title: t('下载'), 'aria-label': t('下载 {0}', img.name) }, downloadGlyph())
         ])
       : h('div', { class: ['message-image-loading', { failed: img.previewFailed }], key: img.fileId || img.name }, [
@@ -2097,8 +2117,8 @@ const confirmAvatarCrop = () => {
 .transfer-progress-card.done .transfer-progress-bar i{background:#43b581}
 .transfer-progress-card.failed .transfer-progress-bar i{background:#ed4245}
 @media(max-width:520px){.transfer-progress-panel{right:12px;bottom:82px}.transfer-progress-card{min-width:0}}
-.message-images{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.message-image-wrap{position:relative;display:inline-flex;max-width:100%;line-height:0}
+.message-images{display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-top:8px}
+.message-image-wrap{position:relative;display:block;flex:0 0 auto;max-width:100%;line-height:0}
 .message-image-open{display:block;padding:0;border:0;background:transparent;cursor:zoom-in;overflow:hidden;border-radius:8px;max-width:100%}
 .message-image-download{position:absolute;right:8px;bottom:8px;z-index:1;width:30px;height:30px;display:grid;place-items:center;padding:0;border-radius:6px;background:#111216b3;color:#e8e9ed;transition:opacity .15s ease,background .15s ease,color .15s ease}
 .message-image-download:hover{background:#111216e6;color:#fff}
