@@ -84,17 +84,16 @@ C++ 服务本身只监听明文 `:8080`）
 ## 快速开始（本地跑起来）
 
 ```bash
-# 1) 依赖：boost / protobuf / mysql-connector-c++ / hiredis（Redis 客户端经 FetchContent 自动拉取）
+# 1) 依赖：boost / protobuf / mysql-connector-c++ / openssl / libcurl（Redis 客户端经 FetchContent 自动拉取）
 sudo apt install -y libboost-dev libboost-system-dev libprotobuf-dev protobuf-compiler \
-                    libmysqlcppconn-dev
+                    libmysqlcppconn-dev libssl-dev libcurl4-openssl-dev
 
 # 2) 配置：配置文件按「运行目录」的相对路径读取，所以先拷到构建目录
 cp configure.json build/
-cd build && cmake .. && cmake --build . -j8
+cd build && cmake -DCMAKE_BUILD_TYPE=Release .. && cmake --build . -j8
 
-# 3) 建库（见 sql/create_table.sql、sql/file_system.sql）
+# 3) 建库（见 sql/create_table.sql，一次建齐 11 张表）
 mysql -u root -p < ../sql/create_table.sql
-mysql -u root -p < ../sql/file_system.sql
 
 # 4) 启动（默认 :8080）
 ./server
@@ -128,19 +127,24 @@ cd frontend && npm install && npm run build   # 产出到 ../web
 
 ## 文档
 
+现行文档（与当前代码一致，优先看这几篇）：
+
 - [部署文档.md](Docs/部署文档.md) —— 从零部署：依赖、建库、构建、systemd、Nginx、常见问题
 - [客户端接口文档.txt](Docs/客户端接口文档.txt) —— 帧格式、`Envelope` 字段总表、每个消息类型的请求/响应、系统提示文本
 - [架构模型与状态机.md](Docs/架构模型与状态机.md) —— 网络 / 业务 / 文件传输模型、Session 生命周期、状态机
-- [前端说明](frontend/README.md) —— Vite + Vue 3 的开发构建与 UI 功能清单
-- [社区后端改造方案.md](Docs/社区后端改造方案.md) —— Discord 式社区表结构、权限与 Redis 缓存点
-- [protobuf改造方案-done.md](Docs/protobuf改造方案-done.md) —— JSON → protobuf 的迁移设计与验证矩阵
-- [WebSocket接入代码改动文档-done.md](Docs/WebSocket接入代码改动文档-done.md) —— WebSocket 层接入记录
-- [client_session拆分方案-done.md](Docs/client_session拆分方案-done.md) —— 会话拆分与业务逻辑下沉 handler
+- [文件传输系统说明.md](Docs/文件传输系统说明.md) —— 文件体系、分片、增量哈希、续传、watchdog（按当前实现）
+- [文件系统方案.md](Docs/文件系统方案.md) —— 文件体系设计稿（表结构与字段设计）
 - [数据库设计.txt](Docs/数据库设计.txt) —— 表结构、UID 分配、连接池接入
-- [Redis缓存方案-done.md](Docs/Redis缓存方案-done.md) —— 缓存点现状（C1/C2/C4/C7–C11 已落地）与瓶颈分析
-- [文件系统方案.md](Docs/文件系统方案.md) / [文件传输系统说明.md](Docs/文件传输系统说明.md) —— 文件体系、分片、续传、watchdog
+- [社区后端改造方案.md](Docs/社区后端改造方案.md) —— Discord 式社区表结构、权限与 Redis 缓存点
 - [压力测试方案.md](Docs/压力测试方案.md) —— WebSocket 压测方案与用例
-- [开发日志.txt](build/开发日志.txt) —— 待办与历次重构记录
+- [前端说明](frontend/README.md) —— Vite + Vue 3 的开发构建与 UI 功能清单
+
+历史设计记录（已完成，仅作实现过程参考，内容不代表当前代码）：
+
+- [archive/protobuf改造方案-done.md](Docs/archive/protobuf改造方案-done.md) —— JSON → protobuf 的迁移设计
+- [archive/WebSocket接入代码改动文档-done.md](Docs/archive/WebSocket接入代码改动文档-done.md) —— WebSocket 层接入记录
+- [archive/client_session拆分方案-done.md](Docs/archive/client_session拆分方案-done.md) —— 会话拆分与业务逻辑下沉 handler
+- [archive/Redis缓存方案-done.md](Docs/archive/Redis缓存方案-done.md) —— 缓存点现状（C1/C2/C4/C7–C11）与瓶颈分析
 
 ## 目录结构
 
@@ -158,7 +162,7 @@ cd frontend && npm install && npm run build   # 产出到 ../web
 │   └── utils/              # 线程池、配置、Redis 客户端与缓存
 ├── include/total.h         # 基础公共头
 ├── configure.json          # 运行配置
-├── sql/                    # 建表与迁移脚本
+├── sql/                    # 建表脚本（create_table.sql 一次建齐 11 张表）
 ├── deploy/nginx-chat.conf  # HTTPS + WSS 反代示例
 ├── frontend/               # Vue 3 源码（npm run build → web/）
 ├── web/                    # 前端构建产物（后端静态托管，勿手改）

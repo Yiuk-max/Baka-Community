@@ -105,6 +105,7 @@ void AvatarUploader::handleEnvelope(const chat_proto::Envelope &envelope) {
             QStringLiteral("Failed to create upload transfer record"),
             QStringLiteral("Invalid transfer_id"), QStringLiteral("Unknown upload transfer"),
             QStringLiteral("Upload writer is not available"), QStringLiteral("chunk_index out of range"),
+            QStringLiteral("Invalid chunk offset or size"),
             QStringLiteral("Failed to write file chunk"), QStringLiteral("Upload incomplete"),
             QStringLiteral("Failed to commit uploaded file"), QStringLiteral("sha256 mismatch"),
             QStringLiteral("Failed to save file metadata"), QStringLiteral("You must be logged in"),

@@ -333,8 +333,13 @@ message ContactInfo {
     可选 `target_UID`（指定接收方，可空）。服务端回 `file_upload_ready`（`transfer_info{transfer_id,chunk_size,chunk_count}`）。
 *   **第二步 `file_chunk`**：`type="file_chunk"`、`meta{transfer_id,chunk_index,offset,chunk_size,...}`，
     文件二进制放帧尾 `file_data`。可乱序发块。
+    *   约束：`offset` 必须等于 `chunk_index * chunk_size`，`file_data` 长度必须等于该分片的应有大小
+        （最后一块 = `total_size - (chunk_count-1) * chunk_size`）；不满足则回 `Invalid chunk offset or size.`
+        并丢弃该分片。
 *   **第三步 `file_upload_done`**：`type="file_upload_done"`、`transfer_id`。
     服务端校验分片齐全 + sha256 后回 `file_upload_complete`（`file_meta{file_id,...}`）。
+    *   sha256：顺序上传时服务端边收边算（不重读磁盘）；乱序/重复分片/断线续传时整文件重算，
+        两种路径写入 `file.hash` 的值一致。客户端不传 `hash` 时服务端也会算并入库，只是不做比对。
 *   *注意*：分片大小默认 4 MiB（由 `file_storage.chunk_size` 决定）；服务端有单文件/头像大小上限。
 
 ### 12. 下载文件 (file_download_init / file_download_chunk)
@@ -537,6 +542,8 @@ message ContactInfo {
 | **头像大小超限**         | `Upload rejected: avatar size exceeds max_avatar_size.`       |
 | **上传不完整**           | `Upload incomplete; some chunks are missing.`                 |
 | **上传哈希不符**         | `Upload failed: sha256 mismatch.`                             |
+| **分片偏移/长度非法**    | `Invalid chunk offset or size.`                               |
+| **服务端无法校验文件**   | `Upload failed: cannot verify uploaded file (hash error).`    |
 
 七、聊天列表返回格式
 ----------------------------

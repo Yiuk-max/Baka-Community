@@ -5,7 +5,7 @@
 
 // ============================================================
 // 文件仓储契约（纯接口，无 SQL）。
-// 数据模型见 sql/file_system.sql：
+// 数据模型见 sql/create_table.sql：
 //   file          文件元数据（只描述文件，不存二进制）
 //   file_transfer 传输会话（分片/断点/暂停续传）
 // ============================================================
@@ -19,7 +19,7 @@ struct file_meta_info {
     std::string original_name;
     std::string mime_type;
     uint64_t    size          = 0;
-    std::string hash;                 // sha256（当前代码先占位，后续补计算）
+    std::string hash;                 // 文件内容 sha256（十六进制小写，64 字符）
     std::string created_at;
 };
 

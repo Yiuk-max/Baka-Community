@@ -1,5 +1,6 @@
 #include "file_service.h"
 
+#include <chrono>
 #include <iostream>
 #include <string>
 #include <unordered_set>
@@ -236,12 +237,33 @@ void FileService::upload_chunk(int /*uid*/, const chat_proto::Envelope& msg,
     }
     //找到分片的存放位置
     const uint64_t offset = meta.offset();
+    // 分片必须与 chunk_index 严格对应：偏移与长度都要等于服务端在 file_upload_ready
+    // 中下发的切片。否则磁盘内容会与「按 index 顺序拼接」的字节流不一致，
+    // 增量哈希的结果就不再是这份文件的摘要（也可能留下空洞）。
+    const uint64_t expected_bytes =
+        chunk_bytes(idx, ctx.total_size, ctx.chunk_size, ctx.chunk_count);
+    if (offset != static_cast<uint64_t>(idx) * ctx.chunk_size ||
+        file_data.size() != expected_bytes) {
+        send_system("Invalid chunk offset or size.\n", send);
+        return;
+    }
     if (!ctx.writer->write_at(offset, file_data.data(), file_data.size())) {
         send_system("Failed to write file chunk to disk.\n", send);
         return;
     }
     //标记已接受
     mark_received(ctx.received, idx);
+
+    // 增量哈希：只有紧接上一次喂料的分片才能直接 update（保证字节序 = 磁盘顺序）。
+    // 重复分片（客户端重传）或乱序分片无法校验内容是否一致，保守回退整文件重算。
+    if (ctx.hasher_ok) {
+        if (idx == ctx.hashed_chunks) {
+            ctx.hasher.update(file_data.data(), file_data.size());
+            ++ctx.hashed_chunks;
+        } else {
+            ctx.hasher_ok = false;
+        }
+    }
     //计算收到的分片数量
     uint64_t transferred = 0;
     for (uint32_t i = 0; i < ctx.chunk_count; ++i) {
@@ -282,8 +304,34 @@ void FileService::upload_done(int uid, const chat_proto::Envelope& msg, const Se
         return;
     }
 
-    // 统一从磁盘完整重算 sha256（兼容乱序/续传）。
-    const std::string final_hash = hash_file(storage_, final_path);
+    // 顺序上传：直接用边收边算的结果，省掉一趟整文件读盘；
+    // 乱序/重复分片/断线续传：hasher_ok 已置 false，退回整文件重算（与改造前一致）。
+    std::string final_hash;
+    const bool hash_incremental = ctx.hasher_ok && ctx.hashed_chunks == ctx.chunk_count;
+    const auto hash_t0 = std::chrono::steady_clock::now();
+    if (hash_incremental) {
+        final_hash = ctx.hasher.final_hex();
+    } else {
+        final_hash = hash_file(storage_, final_path);
+    }
+    // 顺序上传走增量时这里应该接近 0ms；一旦出现 full-rehash，说明该次上传降级了。
+    const auto hash_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - hash_t0).count();
+    std::cout << "[file] upload " << transfer_id << " hash via "
+              << (hash_incremental ? "incremental" : "full-rehash")
+              << ", " << ctx.total_size << " bytes, " << hash_ms << " ms" << std::endl;
+    if (final_hash.empty()) {
+        // 读盘或哈希计算失败：与「内容不匹配」区分开，避免误报 sha256 mismatch。
+        storage_.remove_file(final_path);
+        file_transfer_info failed;
+        failed.transfer_id = transfer_id;
+        failed.status      = "failed";
+        failed.tmp_path.clear();
+        repo_->files()->update_transfer(failed);
+        uploads_.erase(it);
+        send_system("Upload failed: cannot verify uploaded file (hash error).\n", send);
+        return;
+    }
     if (!ctx.declared_hash.empty() && ctx.declared_hash != final_hash) {
         storage_.remove_file(final_path);
         file_transfer_info failed;
@@ -517,6 +565,9 @@ void FileService::upload_resume(int uid, const chat_proto::Envelope& msg, const 
     ctx.resumed          = true;
     ctx.received         = hex_bitmap(t.received_bitmap, t.chunk_count);
     ctx.writer           = std::move(writer);
+    // 增量哈希状态不随 transfer 持久化，续传时无法确定已落盘前缀算到哪了，
+    // 保守回退整文件重算（正确性与改造前一致）。
+    ctx.hasher_ok = false;
     uploads_[transfer_id] = std::move(ctx);
 
     t.status = "uploading";

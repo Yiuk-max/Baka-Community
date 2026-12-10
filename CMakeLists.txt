@@ -21,6 +21,7 @@ find_package(Boost 1.74 REQUIRED COMPONENTS system CONFIG)
 find_package(Threads REQUIRED)
 find_package(Protobuf REQUIRED)
 find_package(CURL REQUIRED)      # libcurl（Resend API 发信用；缺包请装 libcurl4-openssl-dev / libcurl-devel / curl-dev）
+find_package(OpenSSL REQUIRED)   # libcrypto：文件 sha256 校验（缺包请装 libssl-dev / openssl-devel）
 
 # ---------------------------------------------------------------------------
 # Redis 缓存：redis-plus-plus（依赖 hiredis）。通过 FetchContent 拉取源码并静态链接，
@@ -84,3 +85,4 @@ target_link_libraries(server PRIVATE Boost::system Threads::Threads)
 target_link_libraries(server PRIVATE protobuf::libprotobuf)
 target_link_libraries(server PRIVATE redis++::redis++_static)
 target_link_libraries(server PRIVATE CURL::libcurl)   # libcurl（email_service.cpp）
+target_link_libraries(server PRIVATE OpenSSL::Crypto) # libcrypto（file/sha256.cpp）

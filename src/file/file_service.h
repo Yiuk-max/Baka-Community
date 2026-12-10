@@ -8,6 +8,7 @@
 
 #include "message.pb.h"
 #include "file_storage.h"
+#include "sha256.h"
 
 class RepositoryHub;
 struct file_meta_info;
@@ -62,6 +63,14 @@ private:
         std::string declared_hash;   // 客户端声明的 sha256（可为空）
         bool        resumed = false; // 是否断线重连续传
         std::vector<uint8_t> received;  // 分片接收位图（1 bit / chunk）
+
+        // ---- 增量哈希 ----
+        // 分片严格按 chunk_index 顺序到达时边收边算，upload_done 不再重读整文件；
+        // 一旦出现乱序/重复分片（或断线续传重建 ctx），hasher_ok 置 false，
+        // upload_done 退化为整文件重算，结果与改造前完全一致。
+        Sha256   hasher;
+        uint32_t hashed_chunks = 0;   // 已按顺序喂入 hasher 的分片数
+        bool     hasher_ok     = true;
         std::unique_ptr<FileStorage::Writer> writer;
     };
 
