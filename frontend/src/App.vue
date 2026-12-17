@@ -176,6 +176,55 @@ const profileBackgroundImage = ref('')
 const nicknameSaving = ref(false)
 const closeAfterNicknameSave = ref(false)
 const selectedSetting = ref('账户')
+// —— 图片预览：打开会话时只自动拉取最新若干张，其余点击后再拉取；数量可在设置中修改 ——
+const IMAGE_PREVIEW_LIMIT_KEY = 'chat.image-preview-limit.v1'
+const IMAGE_PREVIEW_LIMIT_DEFAULT = 5
+const IMAGE_PREVIEW_LIMIT_MIN = 1
+const IMAGE_PREVIEW_LIMIT_MAX = 50
+const clampImagePreviewLimit = (value) => {
+  const num = Math.round(Number(value))
+  if (!Number.isFinite(num)) return IMAGE_PREVIEW_LIMIT_DEFAULT
+  return Math.min(IMAGE_PREVIEW_LIMIT_MAX, Math.max(IMAGE_PREVIEW_LIMIT_MIN, num))
+}
+const readStoredImagePreviewLimit = () => {
+  try {
+    const saved = localStorage.getItem(IMAGE_PREVIEW_LIMIT_KEY)
+    return saved === null || saved === '' ? IMAGE_PREVIEW_LIMIT_DEFAULT : clampImagePreviewLimit(saved)
+  } catch { return IMAGE_PREVIEW_LIMIT_DEFAULT }
+}
+const imagePreviewLimit = ref(readStoredImagePreviewLimit())
+const previewSelectedIds = ref(new Set())
+const isPreviewSelected = (fileId) => previewSelectedIds.value.has(String(fileId || ''))
+const isPreviewFailed = (fileId) => Object.values(backend.transfers).some((task) => task.silent && String(task.fileId) === String(fileId) && ['失败', '已取消', '已中断'].includes(task.status))
+const markPreviewSelected = (fileId) => {
+  const id = String(fileId || '')
+  if (!id || previewSelectedIds.value.has(id)) return
+  const next = new Set(previewSelectedIds.value)
+  next.add(id)
+  previewSelectedIds.value = next
+}
+const requestImagePreview = (file, priority = false) => {
+  const id = String(file?.fileId || '')
+  if (!id) return ''
+  const existingUrl = backend.fileUrls[id] || file?.url || ''
+  if (existingUrl) return existingUrl
+  if (!backend.uid || !backend.authenticated || backend.authenticating) return ''
+  markPreviewSelected(id)
+  return api.ensureFileUrl(id, { name: file.name, size: file.size, mime: file.mime, format: file.format, type: file.type, priority })
+}
+watch(imagePreviewLimit, (value) => {
+  const clamped = clampImagePreviewLimit(value)
+  if (clamped !== value) { imagePreviewLimit.value = clamped; return }
+  try { localStorage.setItem(IMAGE_PREVIEW_LIMIT_KEY, String(clamped)) } catch {}
+})
+const onImagePreviewLimitChange = (event) => {
+  const clamped = clampImagePreviewLimit(event.target.value)
+  imagePreviewLimit.value = clamped
+  event.target.value = String(clamped)
+}
+watch([() => backend.sessionSeq, () => backend.authenticated], ([, authenticated]) => {
+  if (!authenticated) previewSelectedIds.value = new Set()
+}, { immediate: true })
 const friendSearch = ref('')
 const inviteUrl = ref('功能暂未开发')
 const joinCode = ref('')
@@ -417,8 +466,10 @@ const MessageRow = (props) => {
   if (props.reactions?.length) content.push(h(ReactionRow, { reactions: props.reactions }))
   const files = props.files?.length ? props.files : (record.files || [])
   const fileImages = files.filter(isImageAttachment).map((file) => {
-    const previewTask = Object.values(backend.transfers).find((task) => task.silent && String(task.fileId) === String(file.fileId))
-    return { ...file, url: backend.fileUrls[String(file.fileId)] || file.url || '', previewFailed: ['失败', '已取消', '已中断'].includes(previewTask?.status) }
+    const url = backend.fileUrls[String(file.fileId)] || file.url || ''
+    const previewFailed = !url && isPreviewFailed(file.fileId)
+    const previewPending = !url && !previewFailed && isPreviewSelected(file.fileId)
+    return { ...file, url, previewFailed, previewPending }
   })
   const images = [...(props.images?.length ? props.images : (record.images || [])), ...fileImages]
   if (images.length) {
@@ -427,10 +478,12 @@ const MessageRow = (props) => {
           h('button', { type: 'button', class: 'message-image-open', title: img.name, 'data-url': img.url, 'data-name': img.name, 'data-file-id': img.fileId || '', 'data-size': img.size || 0, onClick: () => openLightbox(img) }, h('img', { src: img.url, alt: img.name, onLoad: handleAttachmentImageLoad })),
           h('button', { type: 'button', class: 'message-image-download', 'data-action': 'download', 'data-url': img.url, 'data-name': img.name, 'data-file-id': img.fileId || '', 'data-size': img.size || 0, title: t('下载'), 'aria-label': t('下载 {0}', img.name) }, downloadGlyph())
         ])
-      : h('div', { class: ['message-image-loading', { failed: img.previewFailed }], key: img.fileId || img.name }, [
-          h('span', null, img.previewFailed ? '!' : '▧'),
-          h('small', null, img.previewFailed ? t('图片加载失败') : t('图片加载中…')),
-          img.previewFailed ? h('button', { type: 'button', onClick: () => api.ensureFileUrl(img.fileId, img) }, t('重试')) : null
+      : h('div', { class: ['message-image-loading', { failed: img.previewFailed, pending: img.previewPending, unloaded: !img.previewPending && !img.previewFailed }], key: img.fileId || img.name }, [
+          h('span', null, img.previewFailed ? '!' : img.previewPending ? '▧' : '🖼'),
+          h('small', null, img.previewFailed ? t('图片加载失败') : img.previewPending ? t('图片加载中…') : t('图片预览未加载')),
+          img.previewFailed
+            ? h('button', { type: 'button', onClick: () => requestImagePreview(img, true) }, t('重试'))
+            : img.previewPending ? null : h('button', { type: 'button', onClick: () => requestImagePreview(img, true) }, t('加载预览'))
         ]))))
   }
   const fileVideos = files.filter(isVideoAttachment)
@@ -1230,7 +1283,7 @@ const submitJoinGroup = () => {
 }
 const openSettings = () => { settingsMobileDetail.value=false; settingsOpen.value=true }
 const openProfileSettings = () => { selectedSetting.value='账户'; settingsMobileDetail.value=true; settingsOpen.value=true; profileEditorOpen.value=true }
-const selectSetting = (name) => { selectedSetting.value = name; settingsMobileDetail.value=true; if (!['账户','Baka'].includes(name)) notDeveloped(name) }
+const selectSetting = (name) => { selectedSetting.value = name; settingsMobileDetail.value=true; if (!['账户','Baka','聊天'].includes(name)) notDeveloped(name) }
 const handleProfileBackground = (event) => { event.target.value = ''; notDeveloped(t('个人资料背景')) }
 const closeSettings = () => { settingsOpen.value = false; settingsMobileDetail.value=false; profileEditorOpen.value = false; profileBackgroundMenu.value = false }
 const closeProfileEditor = () => { profileEditorOpen.value = false; profileBackgroundMenu.value = false }
@@ -1347,17 +1400,39 @@ watch(() => backend.transferOrder.map((id) => { const task = backend.transfers[i
     transferAutoDismissTimers.set(key, timer)
   }
 }, { deep: true, immediate: true })
+// 自动预览只拉取当前会话最新的 N 张图片（N 来自设置，默认 5）；其余图片显示占位框，点击后再拉取。
+const autoPreviewActiveImages = () => {
+  if (!backend.uid || !backend.authenticated || backend.authenticating) return
+  const records = api.activeConversation.value?.messages || []
+  const limit = imagePreviewLimit.value
+  const seen = new Set()
+  const targets = []
+  for (let i = records.length - 1; i >= 0 && targets.length < limit; i--) {
+    for (const file of (records[i].files || [])) {
+      if (!isImageAttachment(file) || !file.fileId) continue
+      const id = String(file.fileId)
+      if (seen.has(id)) continue
+      seen.add(id)
+      targets.push(file)
+      if (targets.length >= limit) break
+    }
+  }
+  // 按消息从旧到新入队，让最新一批的预览按时间顺序依次下载
+  for (let i = targets.length - 1; i >= 0; i--) {
+    const file = targets[i]
+    const id = String(file.fileId)
+    if (backend.fileUrls[id] || file.url || isPreviewFailed(id) || isPreviewSelected(id)) continue
+    requestImagePreview(file, false)
+  }
+}
 watch(() => ({
   sessionSeq: backend.sessionSeq,
   authenticated: backend.authenticated,
+  authenticating: backend.authenticating,
   activeKey: backend.activeKey,
-  files: (api.activeConversation.value?.messages || []).flatMap((record) => (record.files || []).map((file) => ({ fileId: file.fileId, name: file.name, size: file.size, type: file.type, mime: file.mime, priority: true })))
-}), ({ authenticated, files }) => {
-  if (!authenticated) return
-  for (const file of files) {
-    if (file.fileId && isImageAttachment(file)) api.ensureFileUrl(file.fileId, file)
-  }
-}, { deep: true, immediate: true })
+  limit: imagePreviewLimit.value,
+  files: (api.activeConversation.value?.messages || []).flatMap((record) => (record.files || []).filter(isImageAttachment).map((file) => ({ fileId: file.fileId, name: file.name, size: file.size, type: file.type, mime: file.mime, format: file.format, url: file.url })))
+}), () => autoPreviewActiveImages(), { deep: true, immediate: true })
 watch(() => api.activeConversation.value?.messages.length, async () => { await nextTick(); const log=document.querySelector('.message-scroll, .dm-thread');if(log&&log.scrollHeight-log.scrollTop-log.clientHeight<180)log.scrollTop=log.scrollHeight })
 watch(() => ({ page: activePage.value, key: backend.activeKey, unread: { ...backend.unreadConversations } }), ({ page, key, unread }) => {
   if (page !== 'dm-chat' || !key || !unread[key]) return
@@ -1945,6 +2020,7 @@ const confirmAvatarCrop = () => {
         <nav class="settings-nav">
           <button :class="{active:selectedSetting==='账户'}" @click="selectSetting('账户')"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.2"/><path d="M5 20v-1.2a7 7 0 0 1 14 0V20z"/></svg>{{ t("账户") }}</button>
           <button :class="{active:selectedSetting==='Baka'}" @click="selectSetting('Baka')"><img class="settings-nav-logo" src="/logo.png" alt="">Baka</button>
+          <button :class="{active:selectedSetting==='聊天'}" @click="selectSetting('聊天')"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>{{ t("聊天") }}</button>
           <div class="settings-divider"></div>
           <button class="logout-setting" @click="closeSettings();demoLogout()"><Icon name="logout"/>{{ t("登出") }}</button>
         </nav>
@@ -1964,6 +2040,14 @@ const confirmAvatarCrop = () => {
               <div class="settings-row"><div class="settings-row-copy"><b>{{ t("发送消息时播放") }}</b><small>每次发出消息后播放一次。</small></div><button class="toggle" :class="{on:bakaOnSend}" @click="bakaOnSend=!bakaOnSend"><i></i></button></div>
               <div class="settings-row"><div class="settings-row-copy"><b>{{ t("收到消息时播放") }}</b><small>收到服务器实时推送的消息时播放一次。</small></div><button class="toggle" :class="{on:bakaOnReceive}" @click="bakaOnReceive=!bakaOnReceive"><i></i></button></div>
               <div class="settings-row"><div class="settings-row-copy"><b>{{ t("双击 LOGO 播放") }}</b><small>双击左侧竖栏顶部的 LOGO 播放一次。</small></div><button class="toggle" :class="{on:bakaOnLogo}" @click="bakaOnLogo=!bakaOnLogo"><i></i></button></div>
+            </section>
+          </div>
+
+          <div v-else-if="selectedSetting==='聊天'" class="baka-settings-content">
+            <section class="settings-section">
+              <h1>{{ t("图片预览") }}</h1>
+              <div class="settings-row"><div class="settings-row-copy"><b>{{ t("自动拉取预览数量") }}</b><small>{{ t("打开会话时只自动拉取最新的若干张图片预览，其余图片点击“加载预览”后再拉取。") }}</small></div><label class="preview-limit-control"><input class="preview-limit-input" type="number" min="1" max="50" step="1" :value="imagePreviewLimit" :aria-label="t('自动拉取预览数量')" @change="onImagePreviewLimitChange" @keydown.enter.prevent="$event.target.blur()"><span>{{ t("张") }}</span></label></div>
+              <div class="settings-row"><div class="settings-row-copy"><b>{{ t("当前数量") }}</b><small>{{ t("一次自动拉取 {0} 张图片预览", imagePreviewLimit) }}</small></div><span class="preview-limit-value">{{ imagePreviewLimit }} 张</span></div>
             </section>
           </div>
 
@@ -2154,4 +2238,10 @@ const confirmAvatarCrop = () => {
 .lightbox-count{color:#8b8d96;font-size:11px}
 .lightbox-name{max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#e8e9ed;font-size:13px}
 .lightbox-hint{color:#8b8d96;font-size:11px}
+.preview-limit-control{flex:none;display:inline-flex;align-items:center;gap:8px;color:var(--text-2);font-size:13px}
+.preview-limit-input{width:78px;height:34px;padding:0 8px;border:1px solid #3a3c45;border-radius:6px;outline:0;background:#1a1b20;color:var(--text-1);font:inherit;font-size:14px;text-align:center}
+.preview-limit-input:focus{border-color:#6672f5}
+.preview-limit-value{flex:none;color:var(--text-2);font-size:13px}
+.message-image-loading.unloaded{border-style:dashed;color:#8b8e99}
+.message-image-loading.unloaded span{font-size:26px}
 </style>

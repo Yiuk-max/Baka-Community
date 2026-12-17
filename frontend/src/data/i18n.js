@@ -49,6 +49,12 @@ const DICT = {
   '账号信息': 'Account Info', '用户名': 'Username', '账号 UID': 'User ID', '邮箱': 'Email',
   '密码': 'Password', '修改密码': 'Change Password', '主题': 'Theme', '默认主题': 'Default Theme',
   'Baka 音效': 'Baka Sounds', '中文': '中文',
+  // 聊天设置 / 图片预览
+  '聊天': 'Chat', '图片预览': 'Image Previews', '自动拉取预览数量': 'Auto-preview limit',
+  '打开会话时只自动拉取最新的若干张图片预览，其余图片点击“加载预览”后再拉取。': 'Only automatically fetch previews for the most recent images when opening a chat; click “Load preview” for the rest.',
+  '当前数量': 'Current limit', '张': 'images',
+  '一次自动拉取 {0} 张图片预览': 'Automatically fetch {0} image previews at a time',
+  '图片预览未加载': 'Preview not loaded', '加载预览': 'Load preview',
   '选择界面显示语言。': 'Choose the interface language.',
   '未绑定': 'Not bound', '复制 UID': 'Copy UID',
   // 聊天
